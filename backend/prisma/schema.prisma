@@ -59,17 +59,41 @@ enum ReportStatus {
 }
 
 // Support tickets that users open with the system administrators.
+// The order here is the order users pick from.
 enum TicketCategory {
+  ACCOUNT
+  PLAN
+  OPPORTUNITIES
+  REPORTS
   TECHNICAL
   GUIDANCE
   OTHER
 }
 
-// OPEN: waiting on an administrator. ANSWERED: waiting on the user. CLOSED: done.
+// Only an administrator changes the status; messages never do.
+// NEW: not looked at yet. IN_PROGRESS: being handled. WAITING_USER: the team
+// needs something from the user. RESOLVED: answered, the user can still follow
+// up. CLOSED: finished, no more messages.
 enum TicketStatus {
-  OPEN
-  ANSWERED
+  NEW
+  IN_PROGRESS
+  WAITING_USER
+  RESOLVED
   CLOSED
+}
+
+// Set by administrators to order their queue; users never see it.
+enum TicketPriority {
+  NORMAL
+  HIGH
+}
+
+// MESSAGE: part of the conversation. STATUS: an administrator changed the
+// status (shown to the user). NOTE: internal, administrators only.
+enum TicketEntryKind {
+  MESSAGE
+  STATUS
+  NOTE
 }
 
 model User {
@@ -262,7 +286,14 @@ model Ticket {
   authorId  Int            @map("author_id")
   subject   String
   category  TicketCategory
-  status    TicketStatus   @default(OPEN)
+  status    TicketStatus   @default(NEW)
+  priority  TicketPriority @default(NORMAL)
+  // The user wrote something no administrator has acted on yet (replied or changed the status).
+  awaitingStaff  Boolean   @default(true) @map("awaiting_staff")
+  // The team replied or changed the status since the user last opened the ticket.
+  unreadByUser   Boolean   @default(false) @map("unread_by_user")
+  // Last message or status change; internal notes and reads do not count.
+  lastActivityAt DateTime  @default(now()) @map("last_activity_at")
   createdAt DateTime       @default(now()) @map("created_at")
   updatedAt DateTime       @updatedAt @map("updated_at")
   closedAt  DateTime?      @map("closed_at")
@@ -272,17 +303,21 @@ model Ticket {
 
   @@index([authorId])
   @@index([status])
+  @@index([awaitingStaff])
   @@map("tickets")
 }
 
 model TicketMessage {
-  id        Int      @id @default(autoincrement())
-  ticketId  Int      @map("ticket_id")
-  authorId  Int?     @map("author_id")
+  id        Int             @id @default(autoincrement())
+  ticketId  Int             @map("ticket_id")
+  authorId  Int?            @map("author_id")
+  kind      TicketEntryKind @default(MESSAGE)
+  // The new status, on STATUS entries.
+  status    TicketStatus?
   // Recorded when written, so a later role change never rewrites who answered.
-  fromStaff Boolean  @map("from_staff")
+  fromStaff Boolean         @map("from_staff")
   body      String
-  createdAt DateTime @default(now()) @map("created_at")
+  createdAt DateTime        @default(now()) @map("created_at")
 
   ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
   author User?  @relation(fields: [authorId], references: [id], onDelete: SetNull)

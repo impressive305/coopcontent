@@ -388,7 +388,8 @@ router.get('/stats', async (_req, res) => {
       prisma.placement.count({ where: { status: 'ACTIVE' } }),
       prisma.report.count({ where: { status: 'SUBMITTED' } }),
       prisma.trainingPlan.count({ where: { isActive: true } }),
-      prisma.ticket.count({ where: { status: 'OPEN' } }),
+      // Tickets where the user is waiting on the team.
+      prisma.ticket.count({ where: { awaitingStaff: true, status: { not: 'CLOSED' } } }),
     ]);
   const byRole = Object.fromEntries(users.map((u) => [u.role, u._count]));
   res.json({
