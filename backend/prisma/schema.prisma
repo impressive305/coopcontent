@@ -364,6 +364,11 @@ model TicketMessage {
   @@map("ticket_messages")
 }
 
+enum PlanLanguage {
+  ar
+  en
+}
+
 model TrainingPlan {
   id            Int        @id @default(autoincrement())
   studentId     Int        @map("student_id")
@@ -379,6 +384,8 @@ model TrainingPlan {
   hoursPerWeek  Int        @map("hours_per_week")
   startDate     DateTime?  @map("start_date")
   source        PlanSource
+  // The language the plan is written in, chosen by the student.
+  language      PlanLanguage @default(ar)
   model         String?
   // Plan body (see src/lib/plans/schema.js); task completion lives inside it.
   content       Json

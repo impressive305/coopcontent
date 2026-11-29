@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Bot, Check, Info, PencilRuler, Sparkles } from "lucide-react";
-import { api, type PlanCatalog, type TrainingPlan } from "@/lib/api";
+import { Bot, Check, Info, Languages, PencilRuler, Sparkles } from "lucide-react";
+import { PLAN_LANGUAGES, api, type PlanCatalog, type PlanLanguage, type TrainingPlan } from "@/lib/api";
 import { useData } from "@/lib/use-data";
 import { Alert, Button, Card, Field, cx, inputClass, useAction } from "../ui";
 
@@ -73,6 +73,7 @@ function BuilderForm({ catalog, onCreated, onCancel }: { catalog: PlanCatalog; o
   const [sector, setSector] = useState(catalog.placement?.sector ?? "");
   const [mode, setMode] = useState<Mode>("draft");
   const [useAi, setUseAi] = useState(true);
+  const [language, setLanguage] = useState<PlanLanguage>("ar");
   const action = useAction();
   const aiOn = mode === "draft" && useAi && catalog.aiAvailable;
 
@@ -96,11 +97,12 @@ function BuilderForm({ catalog, onCreated, onCancel }: { catalog: PlanCatalog; o
       durationWeeks: Number(v.durationWeeks),
       hoursPerWeek: Number(v.hoursPerWeek),
       startDate: v.startDate || undefined,
+      language,
     };
     let created: TrainingPlan | null = null;
     await action.run(async () => {
       created = mode === "blank"
-        ? await api<TrainingPlan>("/plans/manual", { method: "POST", body: { ...common, title: `خطة التدريب التعاوني — ${common.focus}` } })
+        ? await api<TrainingPlan>("/plans/manual", { method: "POST", body: { ...common, title: language === "en" ? `Co-op Training Plan — ${common.focus}` : `خطة التدريب التعاوني — ${common.focus}` } })
         : await api<TrainingPlan>("/plans", { method: "POST", body: { ...common, goals: v.goals || undefined, useAi: aiOn } });
     });
     if (created) onCreated(created, mode === "blank");
@@ -159,6 +161,15 @@ function BuilderForm({ catalog, onCreated, onCancel }: { catalog: PlanCatalog; o
               <Field label="عدد الأسابيع" name="durationWeeks" type="number" min={minWeeks} max={52} required defaultValue={catalog.placement?.durationWeeks ?? 12} hint={mode === "draft" ? "من 4 إلى 52 أسبوعاً" : "من 1 إلى 52 أسبوعاً"} />
               <Field label="ساعات العمل أسبوعياً" name="hoursPerWeek" type="number" min={1} max={60} required defaultValue={40} />
               <Field label="تاريخ البدء (اختياري)" name="startDate" type="date" defaultValue={catalog.placement?.startDate.slice(0, 10)} hint="يحدد الأسبوع الحالي تلقائياً" />
+            </div>
+            <div className="mt-5">
+              <p className="mb-2 flex items-center gap-2 text-sm font-medium"><Languages className="size-4 text-brand" />لغة الخطة</p>
+              <div role="radiogroup" aria-label="لغة الخطة" className="flex flex-wrap gap-2">
+                {(Object.keys(PLAN_LANGUAGES) as PlanLanguage[]).map((l) => (
+                  <Chip key={l} active={language === l} onClick={() => setLanguage(l)}><span lang={l}>{PLAN_LANGUAGES[l]}</span></Chip>
+                ))}
+              </div>
+              <p className="mt-2 text-xs leading-5 text-subtle">تُكتب مهام الخطة وأهدافها بهذه اللغة، مثلاً إن كانت جهة تدريبك تعمل بالإنجليزية. واجهة المنصة تبقى بالعربية.</p>
             </div>
           </section>
 

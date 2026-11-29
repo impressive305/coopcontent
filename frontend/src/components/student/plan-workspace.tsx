@@ -5,6 +5,7 @@ import {
   ArrowDown, ArrowUp, Check, CircleAlert, Copy, Flag, History, Lightbulb, Loader2, Plus, RefreshCw, Target, Trash2, X,
 } from "lucide-react";
 import {
+  PLAN_LANGUAGES,
   REFLECTION_MAX, TASK_KINDS, api, currentWeekNo, tasksByKind, weekIsOver,
   type PlanSummary, type PlanTask, type PlanWeek, type TaskKind, type TrainingPlan,
 } from "@/lib/api";
@@ -54,6 +55,7 @@ function InlineText({ className, onChange, ...props }: Omit<React.TextareaHTMLAt
   return (
     <textarea
       rows={1}
+      dir="auto"
       {...props}
       onChange={(e) => onChange(e.target.value.replace(/\n/g, " "))}
       onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } }}
@@ -115,6 +117,7 @@ function AddTask({ onAdd }: { onAdd: (title: string, kind: TaskKind) => void }) 
         value={title}
         onChange={(e) => setTitle(e.target.value)}
         onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }}
+        dir="auto"
         placeholder="أضف مهمة واضغط Enter"
         maxLength={500}
         className="min-w-48 flex-1 bg-transparent px-2 py-1 text-sm outline-none"
@@ -155,7 +158,7 @@ function WeekPanel({
             {total > 0 && <span>· {done}/{total} مهام</span>}
           </p>
           <InlineText value={week.theme} onChange={(v) => set("theme", v)} placeholder="عنوان الأسبوع" maxLength={200} aria-label="عنوان الأسبوع" className="text-xl font-bold" />
-          <input value={week.phase} onChange={(e) => set("phase", e.target.value)} placeholder="المرحلة (اختياري)، مثل: التهيئة" maxLength={100} aria-label="المرحلة" list="plan-phases" className={cx(bare, "mt-1 text-sm text-subtle")} />
+          <input dir="auto" value={week.phase} onChange={(e) => set("phase", e.target.value)} placeholder="المرحلة (اختياري)، مثل: التهيئة" maxLength={100} aria-label="المرحلة" list="plan-phases" className={cx(bare, "mt-1 text-sm text-subtle")} />
         </div>
         <div className="flex items-center rounded-xl border border-line p-0.5">
           <button type="button" aria-label="تحريك للأعلى" title="تحريك للأعلى" disabled={index === 0} onClick={() => onMove(-1)} className="rounded-lg p-2 hover:bg-muted disabled:opacity-30"><ArrowUp className="size-4" /></button>
@@ -183,6 +186,7 @@ function WeekPanel({
         </p>
         <textarea
           value={week.learned ?? ""}
+          dir="auto"
           onChange={(e) => set("learned", e.target.value)}
           rows={3}
           maxLength={REFLECTION_MAX}
@@ -200,7 +204,7 @@ function WeekPanel({
         <section className="space-y-5">
           <div>
             <h3 className="mb-1 px-2 text-sm font-semibold">المخرَج المتوقع</h3>
-            <input value={week.deliverable} onChange={(e) => set("deliverable", e.target.value)} placeholder="ما الذي ستسلّمه نهاية الأسبوع؟" maxLength={500} className={cx(bare, "text-sm")} />
+            <input dir="auto" value={week.deliverable} onChange={(e) => set("deliverable", e.target.value)} placeholder="ما الذي ستسلّمه نهاية الأسبوع؟" maxLength={500} className={cx(bare, "text-sm")} />
           </div>
           <div>
             <h3 className="mb-2 px-2 text-sm font-semibold">المهارات</h3>
@@ -214,6 +218,7 @@ function WeekPanel({
               {week.skills.length < 10 && (
                 <input
                   value={skill}
+                  dir="auto"
                   onChange={(e) => setSkill(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && skill.trim()) { e.preventDefault(); set("skills", [...week.skills, skill.trim()]); setSkill(""); }
@@ -227,7 +232,7 @@ function WeekPanel({
           </div>
           <div>
             <h3 className="mb-1 flex items-center gap-1.5 px-2 text-sm font-semibold"><Flag className="size-4 text-amber-600" />معلَم هذا الأسبوع</h3>
-            <input value={week.milestone} onChange={(e) => set("milestone", e.target.value)} placeholder="اختياري، مثل: عرض المشروع على الفريق" maxLength={200} className={cx(bare, "text-sm")} />
+            <input dir="auto" value={week.milestone} onChange={(e) => set("milestone", e.target.value)} placeholder="اختياري، مثل: عرض المشروع على الفريق" maxLength={200} className={cx(bare, "text-sm")} />
           </div>
         </section>
       </div>
@@ -263,7 +268,7 @@ function WeekNavigator({ weeks, selected, current, startDate, onSelect, onAdd }:
                   {complete ? <Check className="size-3.5" /> : i + 1}
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className={cx("block truncate text-sm", i === selected && "font-semibold")}>{w.theme || `الأسبوع ${i + 1}`}</span>
+                  <span dir="auto" className={cx("block truncate text-sm", i === selected && "font-semibold")}>{w.theme || `الأسبوع ${i + 1}`}</span>
                   <span className="mt-1 block h-1 overflow-hidden rounded-full bg-muted">
                     <span className="block h-full rounded-full bg-brand" style={{ width: tasks.length ? `${(done / tasks.length) * 100}%` : "0%" }} />
                   </span>
@@ -302,7 +307,7 @@ function PreviousPlans({ currentId, onActivated }: { currentId: number; onActiva
           <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
             <span>
               <span className="font-medium">{p.focus ?? "خطة تدريب"}</span>
-              <span className="block text-xs text-subtle">{p.durationWeeks} أسبوعاً · {SOURCE_LABELS[p.source]} · {formatDate(p.createdAt)}</span>
+              <span className="block text-xs text-subtle">{p.durationWeeks} أسبوعاً · {SOURCE_LABELS[p.source]} · {PLAN_LANGUAGES[p.language]} · {formatDate(p.createdAt)}</span>
             </span>
             <span className="flex gap-2">
               <Button variant="secondary" disabled={action.busy} onClick={() => activate(p.id)}>اعتمادها</Button>
@@ -472,7 +477,7 @@ export function PlanWorkspace({ plan, onReplace, onNew }: { plan: TrainingPlan; 
           <Card title={<span className="flex items-center gap-2"><Target className="size-5 text-brand" />نبذة وأهداف التدريب</span>}>
             <label className="mb-5 block text-sm">
               <span className="mb-1.5 block font-medium">نبذة عن الخطة</span>
-              <textarea value={draft.summary} onChange={(e) => update({ ...draft, summary: e.target.value })} rows={4} maxLength={2000} placeholder="فقرة قصيرة تصف تدريبك وما ستركّز عليه" className={inputClass} />
+              <textarea dir="auto" value={draft.summary} onChange={(e) => update({ ...draft, summary: e.target.value })} rows={4} maxLength={2000} placeholder="فقرة قصيرة تصف تدريبك وما ستركّز عليه" className={inputClass} />
             </label>
             <p className="mb-2 text-sm font-medium">الأهداف</p>
             <LineList items={draft.goals} onChange={(goals) => update({ ...draft, goals })} placeholder="هدف قابل للقياس" addLabel="إضافة هدف" />

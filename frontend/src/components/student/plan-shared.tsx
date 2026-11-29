@@ -37,7 +37,7 @@ export function TaskItem({ task, busy, onToggle }: { task: PlanTask; busy: boole
     <li>
       <label className="flex cursor-pointer items-start gap-3 rounded-xl p-2 text-sm hover:bg-muted">
         <input type="checkbox" checked={task.done} disabled={busy} onChange={(e) => onToggle(task.id, e.target.checked)} className="mt-0.5 size-4 shrink-0 accent-brand" />
-        <span className={cx("flex-1 leading-6", task.done && "text-subtle line-through")}>{task.title}</span>
+        <span dir="auto" className={cx("flex-1 text-start leading-6", task.done && "text-subtle line-through")}>{task.title}</span>
         <KindPill kind={task.kind ?? "field"} />
       </label>
     </li>

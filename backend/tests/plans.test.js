@@ -32,6 +32,27 @@ describe('plan engine', () => {
       }
     }
   });
+
+  test('English plans are complete and contain no Arabic, for every track and for any field', () => {
+    const arabic = /[\u0600-\u06FF]/;
+    const profiles = [
+      ...MAJORS.flatMap((major) => major.tracks.map((track) => buildProfile({ major, track, language: 'en' }))),
+      buildProfile({ focus: 'Hospital IT support', language: 'en' }),
+    ];
+    for (const profile of profiles) {
+      for (const durationWeeks of [4, 12, 24]) {
+        const plan = generateEnginePlan({ profile, majorName: 'Computer Science', durationWeeks, hoursPerWeek: 30, goals: 'Learn SQL', language: 'en' });
+        expect(() => planContentSchema.parse(plan)).not.toThrow();
+        expect(checkPlanConsistency(plan, durationWeeks)).toEqual([]);
+        expect(JSON.stringify(plan)).not.toMatch(arabic);
+        expect(JSON.stringify(plan)).not.toMatch(/\{(tool2|tool|track|project)\}|undefined/);
+      }
+    }
+    // The same inputs in Arabic stay Arabic.
+    const [major] = MAJORS;
+    const ar = generateEnginePlan({ profile: buildProfile({ major, track: major.tracks[0] }), majorName: major.name, durationWeeks: 8, hoursPerWeek: 40 });
+    expect(ar.weeks[0].tasks[0].title).toMatch(arabic);
+  });
 });
 
 describe('plan engine: realistic weeks', () => {
@@ -107,6 +128,22 @@ describe('plans API', () => {
     // Unknown fields and oversized text are rejected.
     expect((await api().post('/api/plans').set(auth(token)).send({ ...planRequest, studentId: 99 })).status).toBe(400);
     expect((await api().post('/api/plans').set(auth(token)).send({ ...planRequest, focus: 'x'.repeat(121) })).status).toBe(400);
+  });
+
+  test('the student chooses the plan language', async () => {
+    const en = await api().post('/api/plans').set(auth(token)).send({ ...planRequest, major: 'Computer Science', focus: 'Web development', language: 'en' });
+    expect(en.status).toBe(201);
+    // The English track name finds the same catalog track.
+    expect(en.body).toMatchObject({ language: 'en', majorKey: 'computer_science', trackKey: 'web' });
+    expect(en.body.content.title).toBe('Co-op Training Plan — Computer Science (Web development)');
+    expect(JSON.stringify(en.body.content)).not.toMatch(/[\u0600-\u06FF]/);
+
+    // Arabic stays the default; manual plans take the language too.
+    expect((await api().post('/api/plans').set(auth(token)).send(planRequest)).body.language).toBe('ar');
+    const manual = await api().post('/api/plans/manual').set(auth(token)).send({ title: 'My plan', durationWeeks: 4, language: 'en' });
+    expect(manual.body).toMatchObject({ language: 'en', content: { weeks: [{ theme: 'Week 1' }, {}, {}, {}] } });
+    expect((await api().get('/api/plans').set(auth(token))).body[0].language).toBe('en');
+    expect((await api().post('/api/plans').set(auth(token)).send({ ...planRequest, language: 'fr' })).status).toBe(400);
   });
 
   test('creates a plan, tracks task progress, and keeps one active plan', async () => {

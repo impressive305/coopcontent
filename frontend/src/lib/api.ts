@@ -239,13 +239,17 @@ export type TrainingPlan = {
   hoursPerWeek: number;
   startDate: string | null;
   source: "ENGINE" | "AI" | "MANUAL";
+  // The language the plan is written in; the interface stays Arabic either way.
+  language: PlanLanguage;
   model: string | null;
   content: PlanContent;
   isActive: boolean;
   createdAt: string;
   notice?: string | null;
 };
-export type PlanSummary = Pick<TrainingPlan, "id" | "major" | "focus" | "durationWeeks" | "source" | "isActive" | "createdAt">;
+export type PlanLanguage = "ar" | "en";
+export const PLAN_LANGUAGES: Record<PlanLanguage, string> = { ar: "العربية", en: "English" };
+export type PlanSummary = Pick<TrainingPlan, "id" | "major" | "focus" | "durationWeeks" | "source" | "language" | "isActive" | "createdAt">;
 export type PlanCatalog = {
   aiAvailable: boolean;
   major: string;

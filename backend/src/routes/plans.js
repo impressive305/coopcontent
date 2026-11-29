@@ -6,7 +6,8 @@ import { currentStudent } from '../lib/actors.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 import { matchMajor } from '../lib/plans/catalog.js';
-import { buildProfile, generateEnginePlan } from '../lib/plans/engine.js';
+import { PLAN_LANGUAGES, buildProfile, generateEnginePlan } from '../lib/plans/engine.js';
+import { MAJORS as EN_MAJORS } from '../lib/plans/catalog.en.js';
 import { MAJOR_GROUPS, SECTORS, suggestFields } from '../lib/plans/fields.js';
 import { aiAvailable, generateAiPlan } from '../lib/plans/ai.js';
 import { derivePhases, planEditSchema, reflectionSchema } from '../lib/plans/schema.js';
@@ -23,6 +24,7 @@ const contextSchema = {
   sector: z.string().trim().max(80).optional(),
   hoursPerWeek: z.int().min(1).max(60).default(40),
   startDate: z.coerce.date().optional(),
+  language: z.enum(PLAN_LANGUAGES).default('ar'),
 };
 
 const createSchema = z.strictObject({
@@ -84,7 +86,7 @@ router.get('/', async (req, res) => {
   const student = await currentStudent(req.user.id);
   const plans = await prisma.trainingPlan.findMany({
     where: { studentId: student.id },
-    select: { id: true, major: true, focus: true, durationWeeks: true, source: true, isActive: true, createdAt: true },
+    select: { id: true, major: true, focus: true, durationWeeks: true, source: true, language: true, isActive: true, createdAt: true },
     orderBy: { createdAt: 'desc' },
   });
   res.json(plans);
@@ -98,15 +100,17 @@ router.get('/current', async (req, res) => {
 
 router.post('/', validate(createSchema), async (req, res) => {
   const student = await currentStudent(req.user.id);
-  const { major, focus, sector, durationWeeks, hoursPerWeek, goals, useAi } = req.body;
-  // A field that matches a catalog track gets that track's tools and tasks.
+  const { major, focus, sector, durationWeeks, hoursPerWeek, goals, useAi, language } = req.body;
+  // A field that matches a catalog track (by its Arabic or English name) gets that track's tools and tasks.
   const catalogMajor = matchMajor(major);
-  const track = catalogMajor?.tracks.find((t) => normalize(t.name) === normalize(focus));
+  const track = catalogMajor?.tracks.find((t) =>
+    [t.name, EN_MAJORS[catalogMajor.key]?.tracks[t.key]?.name].some((name) => name && normalize(name) === normalize(focus)));
 
   const placement = await activePlacement(student.id);
   const startDate = req.body.startDate ?? placement?.startDate;
   const ctx = {
-    profile: buildProfile({ major: catalogMajor, track, focus }),
+    profile: buildProfile({ major: catalogMajor, track, focus, language }),
+    language,
     majorName: major,
     focus,
     sector: sector ?? placement?.company.sector,
@@ -150,6 +154,7 @@ router.post('/', validate(createSchema), async (req, res) => {
     hoursPerWeek,
     startDate,
     source,
+    language,
     model,
     content,
   });
@@ -159,7 +164,7 @@ router.post('/', validate(createSchema), async (req, res) => {
 // An empty week-by-week skeleton the student fills in themselves.
 router.post('/manual', validate(manualSchema), async (req, res) => {
   const student = await currentStudent(req.user.id);
-  const { title, major, focus, sector, durationWeeks, hoursPerWeek } = req.body;
+  const { title, major, focus, sector, durationWeeks, hoursPerWeek, language } = req.body;
   const placement = await activePlacement(student.id);
   const plan = await createActivePlan(student.id, {
     placementId: placement?.id,
@@ -170,6 +175,7 @@ router.post('/manual', validate(manualSchema), async (req, res) => {
     hoursPerWeek,
     startDate: req.body.startDate ?? placement?.startDate,
     source: 'MANUAL',
+    language,
     content: {
       title,
       summary: '',
@@ -179,7 +185,7 @@ router.post('/manual', validate(manualSchema), async (req, res) => {
       weeks: Array.from({ length: durationWeeks }, (_, i) => ({
         weekNo: i + 1,
         phase: '',
-        theme: `الأسبوع ${i + 1}`,
+        theme: language === 'en' ? `Week ${i + 1}` : `الأسبوع ${i + 1}`,
         objectives: [],
         tasks: [],
         deliverable: '',
