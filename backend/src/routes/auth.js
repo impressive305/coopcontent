@@ -4,7 +4,8 @@ import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { BCRYPT_ROUNDS, signToken } from '../lib/auth.js';
 import { clearSession, setSession } from '../lib/session.js';
-import { checkPassword, passwordField } from '../lib/password.js';
+import { checkPassword, passwordField, passwordProblems } from '../lib/password.js';
+import { audit } from '../lib/audit.js';
 import { HttpError } from '../lib/errors.js';
 import { authenticate } from '../middleware/auth.js';
 import { supervisorRoleEnabled } from '../lib/features.js';
@@ -48,7 +49,7 @@ const companySchema = z.strictObject({
 // Login checks only that something was typed: older passwords predate the policy.
 const loginSchema = z.object({ email: account.email, password: z.string().min(1).max(200) });
 
-const publicUser = ({ passwordHash, ...user }) => user;
+const publicUser = ({ passwordHash, passwordChangedAt, ...user }) => user;
 
 // Starts the session in the httpOnly cookie; the token is never in the body.
 const startSession = (res, user, status = 200) => {
@@ -98,6 +99,28 @@ router.post('/login', validate(loginSchema), async (req, res) => {
 router.post('/logout', (_req, res) => {
   clearSession(res);
   res.status(204).end();
+});
+
+// Any signed-in user changing their own password (required after a temporary one).
+// The new session replaces the old ones, which stop working.
+const changePasswordSchema = z.strictObject({ currentPassword: z.string().min(1).max(200), newPassword: passwordField });
+
+router.post('/password', authenticate, validate(changePasswordSchema), async (req, res) => {
+  const user = await prisma.user.findUnique({ where: { id: req.user.id } });
+  if (!(await bcrypt.compare(req.body.currentPassword, user.passwordHash))) throw new HttpError(400, 'Current password is incorrect');
+  const problems = passwordProblems(req.body.newPassword, user);
+  if (await bcrypt.compare(req.body.newPassword, user.passwordHash)) problems.push('New password must differ from the current one');
+  if (problems.length) throw new HttpError(400, 'Validation failed', problems.map((message) => ({ path: 'newPassword', message })));
+  const updated = await prisma.$transaction(async (tx) => {
+    const saved = await tx.user.update({
+      where: { id: user.id },
+      data: { passwordHash: await bcrypt.hash(req.body.newPassword, BCRYPT_ROUNDS), mustChangePassword: false, passwordChangedAt: new Date() },
+      include: { student: true, company: true },
+    });
+    await audit(tx, { actorId: user.id, action: 'password.changed', targetType: 'user', targetId: user.id, summary: `غيّر ${user.name} كلمة المرور الخاصة به` });
+    return saved;
+  });
+  startSession(res, updated);
 });
 
 router.get('/me', authenticate, async (req, res) => {

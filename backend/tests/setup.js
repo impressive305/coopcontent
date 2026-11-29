@@ -32,7 +32,7 @@ export const resetDb = () =>
 
 export const createStaff = async (role, email) => {
   await prisma.user.create({
-    data: { name: role, email, role, passwordHash: await bcrypt.hash('Password123', 4) },
+    data: { name: role, email, role, passwordHash: await bcrypt.hash('Password123', 4), adminPermissions: role === 'ADMIN' ? ['SYSTEM'] : [] },
   });
   const res = await api().post('/api/auth/login').send({ email, password: 'Password123' });
   return sessionOf(res);

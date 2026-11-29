@@ -12,7 +12,7 @@ const password = await bcrypt.hash('Password123', BCRYPT_ROUNDS);
 const upsertUser = (email, data) =>
   prisma.user.upsert({ where: { email }, update: {}, create: { email, passwordHash: password, ...data } });
 
-await upsertUser('admin@coopconnect.sa', { name: 'مسؤول النظام', role: 'ADMIN' });
+await upsertUser('admin@coopconnect.sa', { name: 'مسؤول النظام', role: 'ADMIN', adminPermissions: ['SYSTEM'] });
 // The supervisor role is paused (see src/lib/features.js); its demo account is created only when it is enabled.
 if (process.env.SUPERVISOR_ROLE_ENABLED === 'true') {
   await upsertUser('supervisor@coopconnect.sa', { name: 'د. سارة العتيبي', role: 'SUPERVISOR' });

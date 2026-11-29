@@ -340,8 +340,9 @@ describe('admin control panel', () => {
     expect((await api().patch(`/api/admin/users/${adminId}`).set(auth(admin)).send({ isActive: false })).status).toBe(409);
     expect((await api().delete(`/api/admin/users/${adminId}`).set(auth(admin))).status).toBe(409);
 
+    // Staff accounts are added through /staff with permissions, never here.
     const staff = await api().post('/api/admin/users').set(auth(admin)).send({ name: 'Second Admin', email: 'a2@example.com', password: 'Ops-Desk-4410', role: 'ADMIN' });
-    expect(staff.body.role).toBe('ADMIN');
+    expect(staff.status).toBe(400);
 
     expect((await api().delete(`/api/admin/users/${studentId}`).set(auth(admin))).status).toBe(204);
     expect(await prisma.student.count()).toBe(0);

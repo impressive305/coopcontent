@@ -3,7 +3,7 @@ import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { HttpError, notFound } from '../lib/errors.js';
-import { authenticate, requireRole } from '../middleware/auth.js';
+import { authenticate, requirePermission, requireRole } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 
 // Support tickets: users ask the platform's administrators for help and the
@@ -134,7 +134,8 @@ ticketRoutes.post('/:id/messages', writeLimiter, validate(messageSchema), async 
 // ---------- The administrators' queue ----------
 
 export const adminTicketRoutes = Router();
-adminTicketRoutes.use(authenticate, requireRole('ADMIN'));
+// Staff with the support permission (or full system access).
+adminTicketRoutes.use(authenticate, requirePermission('SUPPORT'));
 
 const author = { select: { id: true, name: true, email: true, role: true } };
 const staffFields = { ...ownFields, priority: true, awaitingStaff: true, author };

@@ -5,7 +5,9 @@ import { prisma } from '../lib/prisma.js';
 import { BCRYPT_ROUNDS } from '../lib/auth.js';
 import { checkPassword, passwordField, passwordProblems } from '../lib/password.js';
 import { HttpError, notFound } from '../lib/errors.js';
-import { authenticate, requireRole } from '../middleware/auth.js';
+import { authenticate, hasPermission, requireRole } from '../middleware/auth.js';
+import { audit } from '../lib/audit.js';
+import { randomInt } from 'node:crypto';
 import { validate } from '../middleware/validate.js';
 import { companyProfileSchema } from './companies.js';
 import { deleteLogo, logoUploadSchema, logoVersion, logoVersionSelect, saveLogo } from '../lib/logos.js';
@@ -18,16 +20,31 @@ import { LIVE_PLACEMENT } from './placements.js';
 const router = Router();
 router.use(authenticate, requireRole('ADMIN'));
 
+// What each staff permission opens. Anything not listed needs SYSTEM, so a new
+// route is closed to limited staff until it is deliberately mapped here.
+const ROUTE_PERMISSIONS = [
+  // Any staff member: their own overview numbers (shaped by permission in /stats).
+  { test: (req) => req.path === '/stats', permissions: null },
+  // Company requests and the directory; deleting a company stays with SYSTEM.
+  { test: (req) => /^\/companies(\/|$)/.test(req.path) && !(req.method === 'DELETE' && /^\/companies\/\d+$/.test(req.path)), permissions: ['COMPANIES'] },
+];
+router.use((req, _res, next) => {
+  const rule = ROUTE_PERMISSIONS.find((r) => r.test(req));
+  const allowed = rule ? rule.permissions === null || hasPermission(req.user, ...rule.permissions) : hasPermission(req.user, 'SYSTEM');
+  next(allowed ? undefined : new HttpError(403, 'Forbidden'));
+});
+
 const id = (req) => Number(req.params.id);
 const email = z.string().trim().toLowerCase().pipe(z.email());
 
 // ---------- Users ----------
 
+// Supervisor accounts. Staff (role ADMIN) are added through /staff, with permissions.
 const staffSchema = z.object({
-  name: z.string().trim().min(2),
+  name: z.string().trim().min(2).max(120),
   email,
   password: passwordField,
-  role: z.enum(['SUPERVISOR', 'ADMIN']).default('SUPERVISOR'),
+  role: z.literal('SUPERVISOR').default('SUPERVISOR'),
 }).superRefine(checkPassword);
 
 const userUpdateSchema = z.object({
@@ -138,27 +155,128 @@ router.patch('/users/:id', validate(userUpdateSchema), async (req, res) => {
   if (id(req) === req.user.id && data.isActive === false) throw new HttpError(409, 'You cannot suspend your own account');
   const existing = await prisma.user.findUnique({ where: { id: id(req) }, include: { student: true } });
   if (!existing) throw notFound('User');
+  if (data.isActive === false) await assertNotLastSystemAdmin(existing);
   if (student && !existing.student) throw new HttpError(400, 'User has no student profile');
   if (password) {
     const problems = passwordProblems(password, { name: data.name ?? existing.name, email: data.email ?? existing.email });
     if (problems.length) throw new HttpError(400, 'Validation failed', problems.map((message) => ({ path: 'password', message })));
   }
-  const user = await prisma.user.update({
-    where: { id: existing.id },
-    data: {
-      ...data,
-      ...(password && { passwordHash: await bcrypt.hash(password, BCRYPT_ROUNDS) }),
-      ...(student && { student: { update: student } }),
-    },
-    select: userSummary,
+  const user = await prisma.$transaction(async (tx) => {
+    const updated = await tx.user.update({
+      where: { id: existing.id },
+      data: {
+        ...data,
+        // A password set by the admin is temporary: the user picks their own next time,
+        // and sessions opened with the old one end.
+        ...(password && { passwordHash: await bcrypt.hash(password, BCRYPT_ROUNDS), mustChangePassword: true, passwordChangedAt: new Date() }),
+        ...(student && { student: { update: student } }),
+      },
+      select: userSummary,
+    });
+    const changes = [password && 'أعاد تعيين كلمة المرور', data.isActive === false && 'أوقف الحساب', data.isActive === true && 'أعاد تفعيل الحساب'].filter(Boolean);
+    if (changes.length) await audit(tx, { actorId: req.user.id, action: 'user.updated', targetType: 'user', targetId: existing.id, summary: `${changes.join('، ')}: ${existing.name} (${existing.email})` });
+    return updated;
   });
   res.json(user);
 });
 
 router.delete('/users/:id', async (req, res) => {
   if (id(req) === req.user.id) throw new HttpError(409, 'You cannot delete your own account');
-  await prisma.user.delete({ where: { id: id(req) } });
+  const existing = await prisma.user.findUnique({ where: { id: id(req) } });
+  if (!existing) throw notFound('User');
+  await assertNotLastSystemAdmin(existing);
+  await prisma.$transaction(async (tx) => {
+    await tx.user.delete({ where: { id: existing.id } });
+    await audit(tx, { actorId: req.user.id, action: 'user.deleted', targetType: 'user', targetId: existing.id, summary: `حذف حساب ${existing.name} (${existing.email})` });
+  });
   res.status(204).end();
+});
+
+// ---------- Staff and permissions ----------
+
+export const ADMIN_PERMISSIONS = ['SYSTEM', 'SUPPORT', 'COMPANIES'];
+const PERMISSION_NAMES = { SYSTEM: 'مسؤول نظام', SUPPORT: 'دعم فني', COMPANIES: 'قبول الجهات' };
+const describePermissions = (permissions) => permissions.map((p) => PERMISSION_NAMES[p]).join('، ');
+
+// The platform must always keep someone who can manage everything.
+const assertNotLastSystemAdmin = async (user, { keepsSystem = false } = {}) => {
+  if (user.role !== 'ADMIN' || !user.adminPermissions.includes('SYSTEM') || !user.isActive || keepsSystem) return;
+  const others = await prisma.user.count({ where: { role: 'ADMIN', isActive: true, adminPermissions: { has: 'SYSTEM' }, id: { not: user.id } } });
+  if (!others) throw new HttpError(409, 'At least one active system administrator must remain');
+};
+
+// A one-time password the admin passes on; the staff member must replace it at first sign-in.
+// No look-alike characters, and always letters and digits (it meets the password policy).
+const ALPHABET = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ';
+const DIGITS = '23456789';
+const temporaryPassword = () => {
+  const pick = (set, n) => Array.from({ length: n }, () => set[randomInt(set.length)]).join('');
+  return `${pick(ALPHABET, 4)}-${pick(DIGITS, 2)}${pick(ALPHABET, 3)}-${pick(ALPHABET + DIGITS, 5)}${pick(DIGITS, 1)}`;
+};
+
+const staffSelect = { id: true, name: true, email: true, isActive: true, adminPermissions: true, mustChangePassword: true, createdAt: true };
+const permissionsField = z.array(z.enum(ADMIN_PERMISSIONS)).min(1).max(3).transform((p) => [...new Set(p)]);
+
+router.get('/staff', async (_req, res) => {
+  res.json(await prisma.user.findMany({ where: { role: 'ADMIN' }, select: staffSelect, orderBy: { createdAt: 'asc' } }));
+});
+
+router.post('/staff', validate(z.strictObject({ name: z.string().trim().min(2).max(120), email, permissions: permissionsField })), async (req, res) => {
+  const { name, email: address, permissions } = req.body;
+  const password = temporaryPassword();
+  const staff = await prisma.$transaction(async (tx) => {
+    const created = await tx.user.create({
+      data: { name, email: address, role: 'ADMIN', adminPermissions: permissions, mustChangePassword: true, passwordHash: await bcrypt.hash(password, BCRYPT_ROUNDS) },
+      select: staffSelect,
+    });
+    await audit(tx, { actorId: req.user.id, action: 'staff.created', targetType: 'user', targetId: created.id, summary: `أضاف الموظف ${name} (${address}) بصلاحية: ${describePermissions(permissions)}` });
+    return created;
+  });
+  // Shown once; only its hash is stored.
+  res.status(201).json({ staff, temporaryPassword: password });
+});
+
+const loadStaff = async (req) => {
+  const staff = await prisma.user.findFirst({ where: { id: id(req), role: 'ADMIN' } });
+  if (!staff) throw notFound('User');
+  // Nobody changes their own access: another system administrator has to.
+  if (staff.id === req.user.id) throw new HttpError(409, 'You cannot change your own access');
+  return staff;
+};
+
+router.patch('/staff/:id', validate(z.strictObject({ permissions: permissionsField.optional(), isActive: z.boolean().optional() })), async (req, res) => {
+  const staff = await loadStaff(req);
+  const { permissions, isActive } = req.body;
+  if (isActive === false || (permissions && !permissions.includes('SYSTEM'))) await assertNotLastSystemAdmin(staff);
+  const updated = await prisma.$transaction(async (tx) => {
+    const saved = await tx.user.update({ where: { id: staff.id }, data: { adminPermissions: permissions, isActive }, select: staffSelect });
+    const changes = [
+      permissions && `الصلاحية: ${describePermissions(permissions)}`,
+      isActive === false && 'إيقاف الحساب',
+      isActive === true && 'إعادة التفعيل',
+    ].filter(Boolean);
+    if (changes.length) await audit(tx, { actorId: req.user.id, action: 'staff.updated', targetType: 'user', targetId: staff.id, summary: `عدّل حساب الموظف ${staff.name}: ${changes.join('، ')}` });
+    return saved;
+  });
+  res.json(updated);
+});
+
+router.post('/staff/:id/reset-password', async (req, res) => {
+  const staff = await loadStaff(req);
+  const password = temporaryPassword();
+  await prisma.$transaction(async (tx) => {
+    await tx.user.update({
+      where: { id: staff.id },
+      data: { passwordHash: await bcrypt.hash(password, BCRYPT_ROUNDS), mustChangePassword: true, passwordChangedAt: new Date() },
+    });
+    await audit(tx, { actorId: req.user.id, action: 'staff.password_reset', targetType: 'user', targetId: staff.id, summary: `أعاد تعيين كلمة مرور الموظف ${staff.name}، وأُنهيت جلساته` });
+  });
+  res.json({ temporaryPassword: password });
+});
+
+// The latest sensitive operations, newest first.
+router.get('/audit', validate(z.object({ limit: z.coerce.number().int().min(1).max(500).default(200) }), 'query'), async (req, res) => {
+  res.json(await prisma.auditLog.findMany({ orderBy: { id: 'desc' }, take: req.validQuery.limit }));
 });
 
 // ---------- Supervisors ----------
@@ -210,6 +328,7 @@ router.patch('/companies/:id/accreditation', validate(z.strictObject({ accredite
   const company = await prisma.$transaction(async (tx) => {
     const updated = await tx.company.update({ where: { id: id(req) }, data: { accredited } });
     await tx.companyNote.create({ data: { companyId: updated.id, authorId: req.user.id, body: accredited ? 'منح علامة الاعتماد' : 'سحب علامة الاعتماد' } });
+    await audit(tx, { actorId: req.user.id, action: 'company.accreditation', targetType: 'company', targetId: updated.id, summary: `${accredited ? 'منح' : 'سحب'} علامة الاعتماد ${accredited ? 'لـ' : 'من'} ${updated.name}` });
     return updated;
   });
   res.json(company);
@@ -250,6 +369,8 @@ const review = (companyId, status, note, authorId) =>
       data: { reviewStatus: status, verified: status === 'APPROVED', reviewedAt: ['APPROVED', 'REJECTED'].includes(status) ? new Date() : null },
     });
     if (note) await tx.companyNote.create({ data: { companyId, authorId, body: note } });
+    const label = { PENDING: 'أعاد فتح طلب', CONTACTED: 'سجّل التواصل مع', APPROVED: 'قبل طلب', REJECTED: 'رفض طلب' }[status];
+    await audit(tx, { actorId: authorId, action: 'company.review', targetType: 'company', targetId: companyId, summary: `${label} الجهة ${company.name}` });
     return company;
   });
 
@@ -372,10 +493,14 @@ router.patch(
     const existing = await prisma.placement.findUnique({ where: { id: id(req) } });
     if (!existing) throw notFound('Placement');
     const { status, note } = req.body;
-    res.json(await prisma.placement.update({
-      where: { id: existing.id },
-      data: { verification: status, verifiedAt: new Date(), reviewNote: status === 'REJECTED' ? note : null },
-      include: placementSummary,
+    res.json(await prisma.$transaction(async (tx) => {
+      const updated = await tx.placement.update({
+        where: { id: existing.id },
+        data: { verification: status, verifiedAt: new Date(), reviewNote: status === 'REJECTED' ? note : null },
+        include: placementSummary,
+      });
+      await audit(tx, { actorId: req.user.id, action: 'placement.verification', targetType: 'placement', targetId: existing.id, summary: `${status === 'VERIFIED' ? 'أكّد' : 'رفض'} تدريب ${updated.student.user.name} في ${updated.company.name}` });
+      return updated;
     }));
   },
 );
@@ -395,7 +520,13 @@ router.delete('/placements/:id', async (req, res) => {
 
 // ---------- Stats ----------
 
-router.get('/stats', async (_req, res) => {
+// Each staff member sees the numbers of what they manage (least privilege).
+const STATS_BY_PERMISSION = {
+  SUPPORT: ['openTickets'],
+  COMPANIES: ['companies', 'pendingCompanies'],
+};
+
+router.get('/stats', async (req, res) => {
   const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
   const [users, newUsers, suspended, companies, pendingCompanies, openOpportunities, applications, activePlacements, pendingPlacements, pendingReports, plans, openTickets] =
     await Promise.all([
@@ -414,7 +545,7 @@ router.get('/stats', async (_req, res) => {
       prisma.ticket.count({ where: { awaitingStaff: true, status: { not: 'CLOSED' } } }),
     ]);
   const byRole = Object.fromEntries(users.map((u) => [u.role, u._count]));
-  res.json({
+  const all = {
     students: byRole.STUDENT ?? 0,
     users: byRole,
     newUsers,
@@ -428,7 +559,10 @@ router.get('/stats', async (_req, res) => {
     pendingReports,
     activePlans: plans,
     openTickets,
-  });
+  };
+  if (req.user.permissions.includes('SYSTEM')) return res.json(all);
+  const keys = req.user.permissions.flatMap((p) => STATS_BY_PERMISSION[p] ?? []);
+  res.json(Object.fromEntries(keys.map((k) => [k, all[k]])));
 });
 
 export default router;

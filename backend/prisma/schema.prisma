@@ -113,6 +113,14 @@ enum TicketEntryKind {
   NOTE
 }
 
+// What a staff member (role ADMIN) may manage. SYSTEM covers everything;
+// the others limit a staff member to support tickets or company requests.
+enum AdminPermission {
+  SYSTEM
+  SUPPORT
+  COMPANIES
+}
+
 model User {
   id           Int      @id @default(autoincrement())
   name         String
@@ -121,6 +129,12 @@ model User {
   role         Role
   // Suspended accounts cannot sign in or use existing tokens.
   isActive     Boolean  @default(true) @map("is_active")
+  // Staff only; empty for every other role.
+  adminPermissions   AdminPermission[] @default([]) @map("admin_permissions")
+  // Set on a temporary password: the account can do nothing else until it is changed.
+  mustChangePassword Boolean   @default(false) @map("must_change_password")
+  // Sessions issued before this moment are no longer accepted.
+  passwordChangedAt  DateTime? @map("password_changed_at")
   createdAt    DateTime @default(now()) @map("created_at")
 
   student         Student?
@@ -129,8 +143,27 @@ model User {
   companyNotes    CompanyNote[]
   tickets         Ticket[]
   ticketMessages  TicketMessage[]
+  auditEntries    AuditLog[]
 
   @@map("users")
+}
+
+// Who did what to which record, for sensitive operations. Kept when the actor
+// is deleted (actorName keeps the name).
+model AuditLog {
+  id         Int      @id @default(autoincrement())
+  actorId    Int?     @map("actor_id")
+  actorName  String   @map("actor_name")
+  action     String
+  targetType String   @map("target_type")
+  targetId   Int?     @map("target_id")
+  summary    String
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@map("audit_logs")
 }
 
 model Student {
