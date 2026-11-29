@@ -3,6 +3,14 @@ import bcrypt from 'bcryptjs';
 import { createApp } from '../src/app.js';
 import { prisma } from '../src/lib/prisma.js';
 
+// The suites empty every table they touch. Refuse to run against anything but a
+// test database (its name ends in _test), so a missing DATABASE_URL can never
+// wipe the development data from .env.
+const databaseName = new URL(process.env.DATABASE_URL ?? 'postgresql://none/none').pathname.slice(1);
+if (!databaseName.endsWith('_test')) {
+  throw new Error(`Refusing to run tests against "${databaseName}": set DATABASE_URL to a database whose name ends in _test.`);
+}
+
 export const app = createApp();
 export const ORIGIN = 'http://localhost:3000';
 
