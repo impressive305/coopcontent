@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { CalendarCheck, ExternalLink, Globe, Mail, MapPin, Phone, Search, Send } from "lucide-react";
-import { api, isLivePlacement, type Application, type DirectoryCompany, type Opportunity, type Placement } from "@/lib/api";
+import { WORK_MODES, api, isLivePlacement, type Application, type DirectoryCompany, type Opportunity, type Placement } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { useData } from "@/lib/use-data";
 import { AccreditedBadge, CompanyLogo } from "../company-logo";
@@ -29,9 +29,17 @@ function InPlatformOpportunity({ opp, applied, canApply, onApplied }: { opp: Opp
         <p className="font-medium">{opp.title}</p>
         {applied && <StatusBadge status={applied} />}
       </div>
-      <p className="text-sm leading-6 text-subtle">{opp.description}</p>
-      <p className="flex flex-wrap gap-x-3 text-xs text-subtle">
-        <span>{opp.major}</span><span>{opp.durationWeeks} أسبوعاً</span><span>{opp.seats} مقاعد</span><span>آخر موعد {formatDate(opp.deadline)}</span>
+      <p dir="auto" className="whitespace-pre-line text-sm leading-6 text-subtle">{opp.description}</p>
+      {opp.requirements && (
+        <div className="rounded-lg bg-muted p-3 text-sm">
+          <p className="mb-1 text-xs font-medium text-subtle">المتطلبات</p>
+          <p dir="auto" className="whitespace-pre-line leading-6">{opp.requirements}</p>
+        </div>
+      )}
+      <p className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-subtle">
+        <span>{opp.major}</span><span>{opp.city} · {WORK_MODES[opp.workMode]}</span><span>{opp.durationWeeks} أسبوعاً</span><span>{opp.seats} مقاعد</span>
+        {opp.paid && <span className="font-medium text-emerald-700 dark:text-emerald-400">بمكافأة تدريب</span>}
+        <span>آخر موعد {formatDate(opp.deadline)}</span>
       </p>
       {canApply && !applied && !open && <Button variant="secondary" onClick={() => setOpen(true)}>التقديم عبر المنصة</Button>}
       {canApply && open && !applied && (

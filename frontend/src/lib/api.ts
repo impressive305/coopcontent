@@ -61,6 +61,11 @@ const ERROR_MESSAGES: Record<string, string> = {
   "Placement was not verified": "لم تعتمد وحدة التدريب تدريبك. عدّل بياناته وأعد إرساله أولاً.",
   "Placement is not active": "هذا التدريب غير نشط.",
   "A reason is required to reject": "اكتب سبب الرفض ليطّلع عليه الطالب.",
+  "Opportunity has applications; close it instead": "لا يمكن حذف فرصة تقدّم عليها طلاب، أغلقها بدلاً من ذلك ليبقى سجل طلباتهم.",
+  "All seats are filled": "اكتملت مقاعد هذه الفرصة. زد عدد المقاعد من صفحة الفرص لقبول المزيد.",
+  "Application has already been decided": "سبق اتخاذ قرار في هذا الطلب.",
+  "Company must be verified by an admin first": "يمكنكم نشر الفرص بعد قبول طلب تسجيل الجهة.",
+  "Opportunity is closed": "انتهى التقديم على هذه الفرصة.",
 };
 
 export async function api<T = unknown>(path: string, options: { method?: string; body?: unknown } = {}): Promise<T> {
@@ -99,18 +104,50 @@ export type User = {
   company?: { id: number; name: string; verified: boolean; reviewStatus?: CompanyReview } | null;
 };
 
+export type WorkMode = "ONSITE" | "REMOTE" | "HYBRID";
+export const WORK_MODES: Record<WorkMode, string> = { ONSITE: "حضوري", REMOTE: "عن بُعد", HYBRID: "مرن (حضوري وعن بُعد)" };
+
 export type Opportunity = {
   id: number;
   title: string;
   description: string;
+  requirements: string | null;
   major: string;
   city: string;
+  workMode: WorkMode;
+  // Whether the company pays a training allowance.
+  paid: boolean;
   seats: number;
   durationWeeks: number;
   deadline: string;
   isOpen: boolean;
+  createdAt?: string;
   company?: { name: string; city: string; sector: string };
   _count?: { applications: number };
+  // On the company's own list: applicants per status.
+  applicants?: Partial<Record<ApplicationStatus, number>>;
+};
+
+// Open for applications: not closed by the company and before the deadline.
+export const isAcceptingApplications = (o: Pick<Opportunity, "isOpen" | "deadline">) => o.isOpen && new Date(o.deadline) >= new Date();
+
+// An applicant as a company sees them.
+export type CompanyApplication = {
+  id: number;
+  status: ApplicationStatus;
+  coverLetter: string | null;
+  createdAt: string;
+  decidedAt: string | null;
+  opportunity: { id: number; title: string; seats: number; isOpen: boolean };
+  student: { id: number; major: string; university: string; degree: Degree | null; gpa: string | null; gpaScale: number | null; skills: string[]; user: { name: string; email: string } };
+};
+
+export type CompanyStats = {
+  opportunities: number;
+  openOpportunities: number;
+  applications: Partial<Record<ApplicationStatus, number>>;
+  trainees: number;
+  completed: number;
 };
 
 export type CompanyReview = "PENDING" | "CONTACTED" | "APPROVED" | "REJECTED";

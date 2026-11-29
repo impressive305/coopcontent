@@ -38,9 +38,24 @@ const navByRole: Record<Role, NavGroup[]> = {
       ],
     },
   ],
+  // A company sees its tools once its sign-up request is approved (see navFor).
   COMPANY: [
-    { items: [{ href: "/dashboard", label: "لوحة الجهة", description: "ملف الجهة وفرصها ومتدربوها", icon: LayoutDashboard }] },
-    { title: "الحساب", items: [supportItem] },
+    { items: [{ href: "/dashboard", label: "نظرة عامة", description: "ما يحتاج إلى قرارك وأرقام جهتك", icon: LayoutDashboard }] },
+    {
+      title: "التدريب",
+      items: [
+        { href: "/dashboard/company/opportunities", label: "الفرص التدريبية", description: "انشر الفرص وعدّلها وتابع المقاعد", icon: Briefcase },
+        { href: "/dashboard/company/applicants", label: "المتقدمون", description: "كل من تقدّم على فرصكم، وبياناتهم وقراركم", icon: ClipboardList },
+        { href: "/dashboard/company/trainees", label: "المتدربون", description: "متدربوكم الحاليون وتقاريرهم", icon: GraduationCap },
+      ],
+    },
+    {
+      title: "الحساب",
+      items: [
+        { href: "/dashboard/company/profile", label: "ملف الجهة", description: "البيانات والشعار كما يراها الطلاب", icon: Building2 },
+        supportItem,
+      ],
+    },
   ],
   // The supervisor role is paused (see lib/features.ts); its accounts cannot sign in.
   SUPERVISOR: [{ items: [{ href: "/dashboard", label: "طلابي وتقاريرهم", description: "", icon: LayoutDashboard }, supportItem] }],
@@ -59,6 +74,12 @@ const navByRole: Record<Role, NavGroup[]> = {
   ],
 };
 
+// The menu for this user: a company waiting for approval sees only its request and support.
+const navFor = (user: User): NavGroup[] =>
+  user.role === "COMPANY" && !user.company?.verified
+    ? [{ items: [{ href: "/dashboard", label: "حالة طلب التسجيل", description: "مراحل مراجعة طلب تسجيل جهتكم", icon: LayoutDashboard }] }, { title: "الحساب", items: [supportItem] }]
+    : navByRole[user.role];
+
 export const roleLabels: Record<Role, string> = { STUDENT: "طالب", COMPANY: "جهة تدريب", SUPERVISOR: "مشرف أكاديمي", ADMIN: "مسؤول النظام" };
 
 const isActive = (href: string, pathname: string) => (href === "/dashboard" ? pathname === href : pathname.startsWith(href));
@@ -71,19 +92,23 @@ function Sidebar({ user, onNavigate }: { user: User; onNavigate?: () => void }) 
   // everyone else sees how many of their tickets have an update from the team.
   const isAdmin = user.role === "ADMIN";
   const stats = useData<{ pendingCompanies: number; openTickets: number; pendingPlacements: number }>(isAdmin ? "/admin/stats" : null);
+  // An approved company sees how many applicants wait for its decision.
+  const companyStats = useData<{ applications: { PENDING?: number } }>(user.role === "COMPANY" && user.company?.verified ? "/companies/me/stats" : null);
   const tickets = useData<{ unreadByUser: boolean }[]>(isAdmin ? null : "/tickets");
   const { reload: reloadStats } = stats;
   const { reload: reloadTickets } = tickets;
+  const { reload: reloadCompany } = companyStats;
   useEffect(() => {
-    const refresh = () => { reloadStats(); reloadTickets(); };
+    const refresh = () => { reloadStats(); reloadTickets(); reloadCompany(); };
     window.addEventListener(COUNTS_CHANGED, refresh);
     return () => window.removeEventListener(COUNTS_CHANGED, refresh);
-  }, [reloadStats, reloadTickets]);
+  }, [reloadStats, reloadTickets, reloadCompany]);
   const counts: Record<string, number | undefined> = {
     "/dashboard/manage/companies": stats.data?.pendingCompanies,
     "/dashboard/manage/tickets": stats.data?.openTickets,
     "/dashboard/manage/placements": stats.data?.pendingPlacements,
     "/dashboard/support": tickets.data?.filter((t) => t.unreadByUser).length,
+    "/dashboard/company/applicants": companyStats.data?.applications.PENDING,
   };
 
   return (
@@ -93,7 +118,7 @@ function Sidebar({ user, onNavigate }: { user: User; onNavigate?: () => void }) 
         CoopConnect
       </Link>
       <nav className="flex-1 space-y-6 overflow-y-auto px-3" aria-label="القائمة الرئيسية">
-        {navByRole[user.role].map((group, i) => (
+        {navFor(user).map((group, i) => (
           <div key={group.title ?? i}>
             {group.title && <p className="mb-2 px-3 text-[11px] font-semibold tracking-wide text-blue-200/50">{group.title}</p>}
             <ul className="space-y-1">
@@ -146,7 +171,7 @@ function Sidebar({ user, onNavigate }: { user: User; onNavigate?: () => void }) 
 export function DashboardShell({ user, children }: { user: User; children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
-  const current = navByRole[user.role].flatMap((g) => g.items).find((i) => isActive(i.href, pathname));
+  const current = navFor(user).flatMap((g) => g.items).find((i) => isActive(i.href, pathname));
 
   return (
     <div className="min-h-full">

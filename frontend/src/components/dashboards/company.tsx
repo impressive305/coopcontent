@@ -1,81 +1,11 @@
 "use client";
 
-import { useState } from "react";
-import { Check } from "lucide-react";
-import { DEGREES, api, placementTitle, type Application, type CompanyProfile, type CompanyReview, type Opportunity, type Placement, type User } from "@/lib/api";
-import { AccreditedBadge, LogoUploader } from "../company-logo";
-import { CompanyProfileForm } from "../company-profile-form";
+import Link from "next/link";
+import { ArrowLeft, Briefcase, Check, ClipboardList, GraduationCap, Plus, Users } from "lucide-react";
+import { type CompanyApplication, type CompanyProfile, type CompanyReview, type CompanyStats, type User } from "@/lib/api";
+import { AccreditedBadge, CompanyLogo } from "../company-logo";
 import { useData } from "@/lib/use-data";
-import { Alert, Button, Card, Empty, Field, StatusBadge, cx, formValues, formatDate, useAction } from "../ui";
-
-function NewOpportunityForm({ onCreated }: { onCreated: () => void }) {
-  const { busy, error, run } = useAction();
-  const onSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const form = e.currentTarget;
-    const v = formValues(form);
-    const body = { ...v, seats: Number(v.seats), durationWeeks: Number(v.durationWeeks) };
-    if (await run(() => api("/opportunities", { method: "POST", body }))) {
-      form.reset();
-      onCreated();
-    }
-  };
-  return (
-    <form onSubmit={onSubmit} className="grid gap-4 sm:grid-cols-2">
-      <Field label="عنوان الفرصة" name="title" required minLength={3} />
-      <Field label="التخصص المطلوب" name="major" required placeholder="Computer Science" />
-      <div className="sm:col-span-2"><Field label="الوصف" name="description" textarea required minLength={10} /></div>
-      <Field label="المدينة" name="city" required />
-      <Field label="آخر موعد للتقديم" name="deadline" type="date" required />
-      <Field label="عدد المقاعد" name="seats" type="number" min={1} max={500} required />
-      <Field label="مدة التدريب (أسابيع)" name="durationWeeks" type="number" min={4} max={52} required defaultValue={24} />
-      <div className="sm:col-span-2 space-y-3">
-        <Alert>{error}</Alert>
-        <Button type="submit" disabled={busy}>نشر الفرصة</Button>
-      </div>
-    </form>
-  );
-}
-
-function Applicants({ opportunityId, onDecided }: { opportunityId: number; onDecided: () => void }) {
-  const { data, error, reload } = useData<Application[]>(`/opportunities/${opportunityId}/applications`);
-  const [startDate, setStartDate] = useState("");
-  const action = useAction();
-  const decide = (id: number, status: "ACCEPTED" | "REJECTED") =>
-    action
-      .run(() => api(`/applications/${id}/decision`, { method: "PATCH", body: status === "ACCEPTED" ? { status, startDate } : { status } }))
-      .then((ok) => { if (ok) { reload(); onDecided(); } });
-
-  if (data?.length === 0) return <Empty>لا يوجد متقدمون بعد.</Empty>;
-  return (
-    <div className="space-y-3">
-      <div className="w-48"><Field label="تاريخ بدء التدريب (للقبول)" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} /></div>
-      <Alert>{error || action.error}</Alert>
-      {data?.map((a) => (
-        <div key={a.id} className="rounded-lg border border-black/10 p-3 text-sm dark:border-white/10">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <p className="font-medium">{a.student?.user.name} <span className="text-gray-500" dir="ltr">({a.student?.user.email})</span></p>
-              <p className="text-gray-500">
-                {a.student?.university} · {a.student?.degree ? `${DEGREES[a.student.degree]} · ` : ""}{a.student?.major}{a.student?.gpa ? ` · المعدل ${a.student.gpa}${a.student.gpaScale ? ` من ${a.student.gpaScale}` : ""}` : ""}
-                {a.student?.skills.length ? ` · ${a.student.skills.join("، ")}` : ""}
-              </p>
-            </div>
-            {a.status === "PENDING" ? (
-              <div className="flex gap-2">
-                <Button disabled={action.busy || !startDate} title={startDate ? undefined : "حدد تاريخ البدء أولاً"} onClick={() => decide(a.id, "ACCEPTED")}>قبول</Button>
-                <Button variant="danger" disabled={action.busy} onClick={() => decide(a.id, "REJECTED")}>رفض</Button>
-              </div>
-            ) : (
-              <StatusBadge status={a.status} />
-            )}
-          </div>
-          {a.coverLetter && <p className="mt-2 whitespace-pre-line text-gray-700 dark:text-gray-300">{a.coverLetter}</p>}
-        </div>
-      ))}
-    </div>
-  );
-}
+import { Alert, Card, Empty, cx, formatDate } from "../ui";
 
 // What a company sees until its sign-up request is approved.
 function RequestStatus({ name, status }: { name: string; status: CompanyReview }) {
@@ -113,76 +43,104 @@ function RequestStatus({ name, status }: { name: string; status: CompanyReview }
   );
 }
 
-function ProfileCard() {
-  const { data, error, reload } = useData<CompanyProfile>("/companies/me");
+// What makes the directory page useful to students, in the order they look for it.
+const PROFILE_CHECKS: { label: string; done: (c: CompanyProfile) => boolean }[] = [
+  { label: "شعار الجهة", done: (c) => !!c.logoVersion },
+  { label: "نبذة عن الجهة وبرنامج التدريب", done: (c) => !!c.description },
+  { label: "بريد أو موقع للتواصل والتقديم", done: (c) => !!(c.contactEmail || c.website) },
+  { label: "التخصصات التي تستقبلونها", done: (c) => c.majors.length > 0 },
+];
+
+function Tile({ icon: Icon, label, value, href, highlight }: { icon: typeof Briefcase; label: string; value: number; href: string; highlight?: boolean }) {
   return (
-    <Card title="ملف الجهة كما يراه الطلاب" description="يتواصل الطلاب معكم مباشرة عبر بريد التقديم وموقعكم الإلكتروني، لذا احرصوا على اكتمال هذه البيانات.">
-      <Alert>{error}</Alert>
-      {data && (
-        <div className="space-y-6">
-          <LogoUploader endpoint="/companies/me/logo" companyId={data.id} name={data.name} version={data.logoVersion} onChange={reload} />
-          {data.accredited && <p className="flex items-center gap-2 text-sm text-subtle"><AccreditedBadge />يرى الطلاب هذه العلامة بجانب اسم جهتكم.</p>}
-          {!data.verified && <p className="text-xs text-subtle">يظهر الشعار للطلاب بعد قبول طلب التسجيل.</p>}
-          <CompanyProfileForm initial={data} submitLabel="حفظ الملف" onSubmit={(body) => api("/companies/me", { method: "PATCH", body }).then(reload)} />
-        </div>
-      )}
-    </Card>
+    <Link href={href} className={cx("rounded-2xl border bg-surface p-5 transition hover:border-brand", highlight ? "border-amber-300 dark:border-amber-500/40" : "border-line")}>
+      <div className="mb-3 flex items-center justify-between">
+        <span className="text-sm text-subtle">{label}</span>
+        <span className={cx("grid size-9 place-items-center rounded-xl", highlight ? "bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300" : "bg-brand-soft text-brand")}><Icon className="size-[18px]" /></span>
+      </div>
+      <p className="text-2xl font-bold">{value}</p>
+    </Link>
   );
 }
 
 export function CompanyDashboard({ user }: { user: User }) {
-  const opportunities = useData<Opportunity[]>("/opportunities/mine");
-  const placements = useData<Placement[]>("/placements");
-  const [expanded, setExpanded] = useState<number | null>(null);
-  const toggle = useAction();
+  const approved = !!user.company?.verified;
+  const stats = useData<CompanyStats>(approved ? "/companies/me/stats" : null);
+  const profile = useData<CompanyProfile>(approved ? "/companies/me" : null);
+  const pending = useData<CompanyApplication[]>(approved ? "/companies/me/applications?status=PENDING" : null);
 
-  if (!user.company?.verified) return <RequestStatus name={user.company?.name ?? ""} status={user.company?.reviewStatus ?? "PENDING"} />;
+  if (!approved) return <RequestStatus name={user.company?.name ?? ""} status={user.company?.reviewStatus ?? "PENDING"} />;
 
-  const setOpen = (o: Opportunity) =>
-    toggle.run(() => api(`/opportunities/${o.id}`, { method: "PATCH", body: { isOpen: !o.isOpen } })).then(() => opportunities.reload());
+  const s = stats.data;
+  const c = profile.data;
+  const checks = c ? PROFILE_CHECKS.map((k) => ({ ...k, ok: k.done(c) })) : [];
+  const missing = checks.filter((k) => !k.ok).length;
+  const waiting = [...(pending.data ?? [])].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 
   return (
     <>
-      <ProfileCard />
-      <Card title="نشر فرصة تدريبية جديدة">
-        <NewOpportunityForm onCreated={opportunities.reload} />
-      </Card>
-
-      <Card title="فرصنا التدريبية">
-        <Alert>{opportunities.error || toggle.error}</Alert>
-        {opportunities.data?.length === 0 && <Empty>لم تنشر أي فرصة بعد.</Empty>}
-        <div className="space-y-3">
-          {opportunities.data?.map((o) => (
-            <div key={o.id} className="rounded-lg border border-black/10 p-4 dark:border-white/10">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h3 className="font-semibold">{o.title}</h3>
-                  <p className="text-sm text-gray-500">
-                    {o.seats} مقاعد · {o._count?.applications ?? 0} متقدم · آخر موعد {formatDate(o.deadline)} · {o.isOpen ? "مفتوحة" : "مغلقة"}
-                  </p>
-                </div>
-                <div className="flex gap-2">
-                  <Button variant="secondary" onClick={() => setOpen(o)}>{o.isOpen ? "إغلاق" : "إعادة فتح"}</Button>
-                  <Button onClick={() => setExpanded(expanded === o.id ? null : o.id)}>{expanded === o.id ? "إخفاء المتقدمين" : "المتقدمون"}</Button>
-                </div>
-              </div>
-              {expanded === o.id && <div className="mt-4"><Applicants opportunityId={o.id} onDecided={() => { opportunities.reload(); placements.reload(); }} /></div>}
+      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-l from-blue-700 to-blue-900 p-6 text-white sm:p-8">
+        <div className="flex flex-wrap items-center justify-between gap-6">
+          <div className="flex items-center gap-4">
+            {c?.logoVersion
+              ? <CompanyLogo id={c.id} name={c.name} version={c.logoVersion} className="size-16 rounded-2xl bg-white" />
+              : <span className="grid size-16 shrink-0 place-items-center rounded-2xl bg-white/15 text-2xl font-bold ring-1 ring-white/20">{user.company?.name.trim().charAt(0)}</span>}
+            <div>
+              <p className="text-sm text-blue-100/80">مرحباً، {user.name.split(" ")[0]}</p>
+              <h2 className="mt-1 flex flex-wrap items-center gap-2 text-2xl font-bold">{user.company?.name}{c?.accredited && <span className="rounded-full bg-white px-2 py-0.5 text-sm font-normal"><AccreditedBadge /></span>}</h2>
+              <p className="mt-1 text-sm text-blue-50/85">{s ? (s.applications.PENDING ? `لديكم ${s.applications.PENDING} طلبات بانتظار قراركم.` : "لا توجد طلبات تنتظر قراركم الآن.") : " "}</p>
             </div>
-          ))}
+          </div>
+          <Link href="/dashboard/company/opportunities" className="inline-flex items-center gap-2 rounded-xl bg-white px-5 py-2.5 text-sm font-semibold text-blue-900 hover:bg-blue-50">
+            <Plus className="size-4" />نشر فرصة
+          </Link>
         </div>
-      </Card>
+      </section>
 
-      <Card title="المتدربون لدينا">
-        {placements.data?.length === 0 && <Empty>لا يوجد متدربون حالياً.</Empty>}
-        <ul className="divide-y divide-black/5 text-sm dark:divide-white/10">
-          {placements.data?.map((p) => (
-            <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
-              <span>{p.student.user.name} · {placementTitle(p)} · {formatDate(p.startDate)} إلى {formatDate(p.endDate)}</span>
-              <StatusBadge status={p.status} />
-            </li>
-          ))}
-        </ul>
-      </Card>
+      <Alert>{stats.error || profile.error}</Alert>
+      {s && (
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <Tile icon={ClipboardList} label="بانتظار قراركم" value={s.applications.PENDING ?? 0} href="/dashboard/company/applicants" highlight={!!s.applications.PENDING} />
+          <Tile icon={Briefcase} label="فرص تستقبل الطلبات" value={s.openOpportunities} href="/dashboard/company/opportunities" />
+          <Tile icon={GraduationCap} label="متدربون حالياً" value={s.trainees} href="/dashboard/company/trainees" />
+          <Tile icon={Users} label="إجمالي المتقدمين" value={Object.values(s.applications).reduce((a, b) => a + (b ?? 0), 0)} href="/dashboard/company/applicants" />
+        </div>
+      )}
+
+      <div className="grid gap-6 lg:grid-cols-[1fr_22rem]">
+        <Card
+          title="طلبات بانتظار قراركم"
+          description="الأقدم أولاً. افتحوا الطلب لرؤية بيانات المتقدم وخطابه."
+          actions={<Link href="/dashboard/company/applicants" className="flex items-center gap-1 text-sm font-medium text-brand hover:underline">كل المتقدمين<ArrowLeft className="size-4" /></Link>}
+        >
+          {pending.data && waiting.length === 0 && <Empty>لا توجد طلبات بانتظار قراركم.</Empty>}
+          <ul className="divide-y divide-line">
+            {waiting.slice(0, 6).map((a) => (
+              <li key={a.id}>
+                <Link href={`/dashboard/company/applicants?opportunity=${a.opportunity.id}`} className="flex items-center gap-3 py-3 hover:opacity-80">
+                  <span className="grid size-9 shrink-0 place-items-center rounded-full bg-brand-soft text-sm font-bold text-brand">{a.student.user.name.trim().charAt(0)}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium">{a.student.user.name} · {a.student.major}</span>
+                    <span className="block truncate text-xs text-subtle">على «{a.opportunity.title}» · {formatDate(a.createdAt)}</span>
+                  </span>
+                  <ArrowLeft className="size-4 shrink-0 text-subtle" />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </Card>
+
+        <Card title="اكتمال ملف الجهة" description={c ? (missing ? `ينقص ${missing} من ${checks.length}. الملف المكتمل يجذب متقدمين أنسب.` : "ملفكم مكتمل ويراه الطلاب كاملاً.") : undefined}>
+          <ul className="space-y-2.5 text-sm">
+            {checks.map((k) => (
+              <li key={k.label} className={cx("flex items-center gap-2", k.ok ? "text-emerald-700 dark:text-emerald-400" : "text-subtle")}>
+                <span className={cx("grid size-5 place-items-center rounded-full", k.ok ? "bg-emerald-100 dark:bg-emerald-500/20" : "bg-muted")}>{k.ok && <Check className="size-3.5" />}</span>{k.label}
+              </li>
+            ))}
+          </ul>
+          {missing > 0 && <Link href="/dashboard/company/profile" className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-brand hover:underline">استكمال الملف<ArrowLeft className="size-4" /></Link>}
+        </Card>
+      </div>
     </>
   );
 }

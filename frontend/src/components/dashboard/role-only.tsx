@@ -18,6 +18,16 @@ export function RoleOnly({ role, children }: { role: Role | Role[]; children: Re
 }
 
 export const StudentOnly = ({ children }: { children: React.ReactNode }) => <RoleOnly role="STUDENT">{children}</RoleOnly>;
+// Company pages that need an approved sign-up request; others go back to the request status.
+export function ApprovedCompanyOnly({ children }: { children: React.ReactNode }) {
+  const { user } = useAuth();
+  const router = useRouter();
+  const allowed = user?.role === "COMPANY" && !!user.company?.verified;
+  useEffect(() => {
+    if (user && !allowed) router.replace("/dashboard");
+  }, [user, allowed, router]);
+  return allowed ? <>{children}</> : null;
+}
 export const AdminOnly = ({ children }: { children: React.ReactNode }) => <RoleOnly role="ADMIN">{children}</RoleOnly>;
 // Everyone who can open support tickets (admins answer them instead).
 export const TicketAuthorOnly = ({ children }: { children: React.ReactNode }) => <RoleOnly role={["STUDENT", "COMPANY", "SUPERVISOR"]}>{children}</RoleOnly>;
