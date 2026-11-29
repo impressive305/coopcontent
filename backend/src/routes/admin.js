@@ -12,6 +12,7 @@ import { deleteLogo, logoUploadSchema, logoVersion, logoVersionSelect, saveLogo 
 import { opportunitySchema } from './opportunities.js';
 import { assertSupervisorRoleEnabled, supervisorRoleEnabled } from '../lib/features.js';
 import { DEGREES } from '../lib/degrees.js';
+import { LIVE_PLACEMENT } from './placements.js';
 
 // The training unit's control panel: every account, company, opportunity and placement.
 const router = Router();
@@ -66,6 +67,7 @@ const placementSummary = {
   supervisor: { select: { id: true, name: true } },
   student: { select: { id: true, user: { select: { id: true, name: true } } } },
   application: { select: { opportunity: { select: { title: true } } } },
+  letter: { select: { mimeType: true, size: true, uploadedAt: true } },
   _count: { select: { reports: true } },
 };
 
@@ -354,10 +356,29 @@ router.post('/placements', validate(placementSchema), async (req, res) => {
   const { studentId, startDate, endDate, supervisorId } = req.body;
   checkDates(startDate, endDate);
   await checkSupervisor(supervisorId);
-  const active = await prisma.placement.findFirst({ where: { studentId, status: 'ACTIVE' } });
+  const active = await prisma.placement.findFirst({ where: { studentId, ...LIVE_PLACEMENT } });
   if (active) throw new HttpError(409, 'Student already has an active placement');
-  res.status(201).json(await prisma.placement.create({ data: req.body, include: placementSummary }));
+  res.status(201).json(await prisma.placement.create({ data: { ...req.body, source: 'ADMIN', verifiedAt: new Date() }, include: placementSummary }));
 });
+
+// Confirms or turns down a placement a student reported. A rejection needs a reason the student will see.
+router.patch(
+  '/placements/:id/verification',
+  validate(z.strictObject({
+    status: z.enum(['VERIFIED', 'REJECTED']),
+    note: z.string().trim().min(5).max(1000).optional(),
+  }).refine((v) => v.status === 'VERIFIED' || v.note, 'A reason is required to reject')),
+  async (req, res) => {
+    const existing = await prisma.placement.findUnique({ where: { id: id(req) } });
+    if (!existing) throw notFound('Placement');
+    const { status, note } = req.body;
+    res.json(await prisma.placement.update({
+      where: { id: existing.id },
+      data: { verification: status, verifiedAt: new Date(), reviewNote: status === 'REJECTED' ? note : null },
+      include: placementSummary,
+    }));
+  },
+);
 
 router.patch('/placements/:id', validate(placementSchema.omit({ studentId: true }).extend({ status: z.enum(['ACTIVE', 'COMPLETED']) }).partial()), async (req, res) => {
   const existing = await prisma.placement.findUnique({ where: { id: id(req) } });
@@ -376,7 +397,7 @@ router.delete('/placements/:id', async (req, res) => {
 
 router.get('/stats', async (_req, res) => {
   const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-  const [users, newUsers, suspended, companies, pendingCompanies, openOpportunities, applications, activePlacements, pendingReports, plans, openTickets] =
+  const [users, newUsers, suspended, companies, pendingCompanies, openOpportunities, applications, activePlacements, pendingPlacements, pendingReports, plans, openTickets] =
     await Promise.all([
       prisma.user.groupBy({ by: ['role'], _count: true }),
       prisma.user.count({ where: { createdAt: { gte: weekAgo } } }),
@@ -385,7 +406,8 @@ router.get('/stats', async (_req, res) => {
       prisma.company.count({ where: { reviewStatus: { in: OPEN_REQUESTS } } }),
       prisma.opportunity.count({ where: { isOpen: true } }),
       prisma.application.groupBy({ by: ['status'], _count: true }),
-      prisma.placement.count({ where: { status: 'ACTIVE' } }),
+      prisma.placement.count({ where: LIVE_PLACEMENT }),
+      prisma.placement.count({ where: { verification: 'PENDING' } }),
       prisma.report.count({ where: { status: 'SUBMITTED' } }),
       prisma.trainingPlan.count({ where: { isActive: true } }),
       // Tickets where the user is waiting on the team.
@@ -402,6 +424,7 @@ router.get('/stats', async (_req, res) => {
     openOpportunities,
     applications: Object.fromEntries(applications.map((a) => [a.status, a._count])),
     activePlacements,
+    pendingPlacements,
     pendingReports,
     activePlans: plans,
     openTickets,

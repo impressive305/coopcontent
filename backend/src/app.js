@@ -6,7 +6,7 @@ import authRoutes from './routes/auth.js';
 import adminRoutes from './routes/admin.js';
 import opportunityRoutes from './routes/opportunities.js';
 import applicationRoutes from './routes/applications.js';
-import placementRoutes from './routes/placements.js';
+import placementRoutes, { LETTER_UPLOAD_PATH } from './routes/placements.js';
 import reportRoutes from './routes/reports.js';
 import planRoutes from './routes/plans.js';
 import studentRoutes from './routes/students.js';
@@ -23,7 +23,10 @@ export const createApp = ({ throttleAuth = process.env.NODE_ENV !== 'test' } = {
   // credentials: the session cookie travels with requests from the frontend.
   app.use(cors({ origin: allowedOrigins(), credentials: true }));
   app.use(requireTrustedOrigin);
-  app.use(express.json({ limit: '1mb' }));
+  // Acceptance letters are larger than other bodies: their routes parse the body
+  // themselves, after checking the session, so anonymous requests never get the bigger limit.
+  const json = express.json({ limit: '1mb' });
+  app.use((req, res, next) => (LETTER_UPLOAD_PATH.test(req.path) ? next() : json(req, res, next)));
 
   app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
 

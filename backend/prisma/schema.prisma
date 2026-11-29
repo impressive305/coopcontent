@@ -26,6 +26,23 @@ enum PlacementStatus {
   COMPLETED
 }
 
+// How a placement came to exist.
+// PLATFORM: the company accepted an application on the platform.
+// ADMIN: the training unit recorded it. STUDENT: the student reported their acceptance.
+enum PlacementSource {
+  PLATFORM
+  ADMIN
+  STUDENT
+}
+
+// Whether the training unit has confirmed the placement. A student's own report
+// starts PENDING: the training runs right away, and the company only sees it once VERIFIED.
+enum PlacementVerification {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
 // The degree the student is studying for.
 enum Degree {
   DIPLOMA
@@ -108,7 +125,7 @@ model User {
 
   student         Student?
   company         Company?
-  supervisedUnits Placement[]   @relation("SupervisorPlacements")
+  supervisedUnits Placement[]     @relation("SupervisorPlacements")
   companyNotes    CompanyNote[]
   tickets         Ticket[]
   ticketMessages  TicketMessage[]
@@ -241,24 +258,45 @@ model Application {
 // Created when a company accepts an in-platform application, or recorded by the
 // admin for a student who applied to the company directly (no application).
 model Placement {
-  id            Int             @id @default(autoincrement())
-  applicationId Int?            @unique @map("application_id")
+  id            Int                   @id @default(autoincrement())
+  applicationId Int?                  @unique @map("application_id")
   title         String?
-  studentId     Int             @map("student_id")
-  companyId     Int             @map("company_id")
-  supervisorId  Int?            @map("supervisor_id")
-  startDate     DateTime        @map("start_date")
-  endDate       DateTime        @map("end_date")
-  status        PlacementStatus @default(ACTIVE)
+  studentId     Int                   @map("student_id")
+  companyId     Int                   @map("company_id")
+  supervisorId  Int?                  @map("supervisor_id")
+  startDate     DateTime              @map("start_date")
+  endDate       DateTime              @map("end_date")
+  status        PlacementStatus       @default(ACTIVE)
+  source        PlacementSource       @default(ADMIN)
+  verification  PlacementVerification @default(VERIFIED)
+  verifiedAt    DateTime?             @map("verified_at")
+  // Why the training unit rejected a student's report; shown to the student.
+  reviewNote    String?               @map("review_note")
+  createdAt     DateTime              @default(now()) @map("created_at")
 
-  application Application?   @relation(fields: [applicationId], references: [id], onDelete: Cascade)
-  student     Student        @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  application Application?     @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  letter      PlacementLetter?
+  student     Student          @relation(fields: [studentId], references: [id], onDelete: Cascade)
   plans       TrainingPlan[]
-  company     Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  supervisor  User?          @relation("SupervisorPlacements", fields: [supervisorId], references: [id])
+  company     Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  supervisor  User?            @relation("SupervisorPlacements", fields: [supervisorId], references: [id])
   reports     Report[]
 
   @@map("placements")
+}
+
+// The acceptance letter a student uploads with their report (PDF or image).
+// Readable only by the student and the admins.
+model PlacementLetter {
+  placementId Int      @id @map("placement_id")
+  data        Bytes
+  mimeType    String   @map("mime_type")
+  size        Int
+  uploadedAt  DateTime @default(now()) @map("uploaded_at")
+
+  placement Placement @relation(fields: [placementId], references: [id], onDelete: Cascade)
+
+  @@map("placement_letters")
 }
 
 model Report {
@@ -282,21 +320,21 @@ model Report {
 }
 
 model Ticket {
-  id        Int            @id @default(autoincrement())
-  authorId  Int            @map("author_id")
-  subject   String
-  category  TicketCategory
-  status    TicketStatus   @default(NEW)
-  priority  TicketPriority @default(NORMAL)
+  id             Int            @id @default(autoincrement())
+  authorId       Int            @map("author_id")
+  subject        String
+  category       TicketCategory
+  status         TicketStatus   @default(NEW)
+  priority       TicketPriority @default(NORMAL)
   // The user wrote something no administrator has acted on yet (replied or changed the status).
-  awaitingStaff  Boolean   @default(true) @map("awaiting_staff")
+  awaitingStaff  Boolean        @default(true) @map("awaiting_staff")
   // The team replied or changed the status since the user last opened the ticket.
-  unreadByUser   Boolean   @default(false) @map("unread_by_user")
+  unreadByUser   Boolean        @default(false) @map("unread_by_user")
   // Last message or status change; internal notes and reads do not count.
-  lastActivityAt DateTime  @default(now()) @map("last_activity_at")
-  createdAt DateTime       @default(now()) @map("created_at")
-  updatedAt DateTime       @updatedAt @map("updated_at")
-  closedAt  DateTime?      @map("closed_at")
+  lastActivityAt DateTime       @default(now()) @map("last_activity_at")
+  createdAt      DateTime       @default(now()) @map("created_at")
+  updatedAt      DateTime       @updatedAt @map("updated_at")
+  closedAt       DateTime?      @map("closed_at")
 
   author   User            @relation(fields: [authorId], references: [id], onDelete: Cascade)
   messages TicketMessage[]

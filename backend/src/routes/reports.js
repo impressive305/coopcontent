@@ -42,6 +42,8 @@ router.get('/placements/:id/reports', async (req, res) => {
 router.post('/placements/:id/reports', requireRole('STUDENT'), validate(submitSchema), async (req, res) => {
   const placement = await loadPlacementFor(req.user, Number(req.params.id));
   if (placement.status !== 'ACTIVE') throw new HttpError(409, 'Placement is not active');
+  // A report the training unit turned down must be corrected before the training continues.
+  if (placement.verification === 'REJECTED') throw new HttpError(409, 'Placement was not verified');
   const { type } = req.body;
   if (type === 'FINAL') {
     const existing = await prisma.report.findFirst({ where: { placementId: placement.id, type: 'FINAL' } });

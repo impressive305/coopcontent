@@ -5,6 +5,7 @@ import { HttpError, notFound, forbidden } from '../lib/errors.js';
 import { currentCompany, currentStudent } from '../lib/actors.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
+import { LIVE_PLACEMENT } from './placements.js';
 
 const router = Router();
 router.use(authenticate);
@@ -84,7 +85,7 @@ router.patch('/:id/decision', requireRole('COMPANY'), validate(decisionSchema), 
     });
     if (filled >= opportunity.seats) throw new HttpError(409, 'All seats are filled');
     const active = await tx.placement.findFirst({
-      where: { studentId: application.studentId, status: 'ACTIVE' },
+      where: { studentId: application.studentId, ...LIVE_PLACEMENT },
     });
     if (active) throw new HttpError(409, 'Student already has an active placement');
 
@@ -98,6 +99,7 @@ router.patch('/:id/decision', requireRole('COMPANY'), validate(decisionSchema), 
         applicationId: application.id,
         studentId: application.studentId,
         companyId: company.id,
+        source: 'PLATFORM',
         startDate,
         endDate: new Date(startDate.getTime() + opportunity.durationWeeks * WEEK_MS),
       },
