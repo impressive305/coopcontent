@@ -10,6 +10,7 @@ import {
   type PlanSummary, type PlanTask, type PlanWeek, type TaskKind, type TrainingPlan,
 } from "@/lib/api";
 import { useData } from "@/lib/use-data";
+import { useConfirm } from "../confirm-dialog";
 import { Alert, Button, Card, Empty, cx, formatDate, inputClass, useAction } from "../ui";
 import { KIND_ICONS, KIND_STYLES, KindPill, ProgressRing, SOURCE_BADGES, SOURCE_LABELS, contentProgress, planMeta } from "./plan-shared";
 
@@ -293,9 +294,10 @@ function PreviousPlans({ currentId, onActivated }: { currentId: number; onActiva
   const { data, reload } = useData<PlanSummary[]>(`/plans?current=${currentId}`);
   const action = useAction();
   const others = data?.filter((p) => p.id !== currentId) ?? [];
+  const confirm = useConfirm();
   const activate = (id: number) => action.run(async () => onActivated(await api<TrainingPlan>(`/plans/${id}/activate`, { method: "PATCH" })));
-  const remove = (id: number) => {
-    if (!window.confirm("حذف هذه الخطة نهائياً؟ لا يمكن التراجع عن ذلك.")) return;
+  const remove = async (id: number) => {
+    if (!(await confirm({ title: "حذف هذه الخطة؟", message: "تُحذف الخطة بأسابيعها ومهامها نهائياً، ولا يمكن التراجع عن ذلك.", confirmLabel: "حذف الخطة", tone: "danger" }))) return;
     action.run(() => api(`/plans/${id}`, { method: "DELETE" })).then((ok) => { if (ok) reload(); });
   };
   return (
@@ -321,6 +323,7 @@ function PreviousPlans({ currentId, onActivated }: { currentId: number; onActiva
 }
 
 export function PlanWorkspace({ plan, onReplace, onNew }: { plan: TrainingPlan; onReplace: (plan: TrainingPlan) => void; onNew: () => void }) {
+  const confirm = useConfirm();
   const [draft, setDraft] = useState<Draft>(() => toDraft(plan));
   const [tab, setTab] = useState<"weeks" | "overview">("weeks");
   const [showHistory, setShowHistory] = useState(false);
@@ -382,8 +385,8 @@ export function PlanWorkspace({ plan, onReplace, onNew }: { plan: TrainingPlan; 
     setWeeks([...draft.weeks.slice(0, i), week, ...draft.weeks.slice(i)]);
     setSelected(i);
   };
-  const remove = (i: number) => {
-    if (!window.confirm(`حذف الأسبوع ${i + 1} ومهامه؟`)) return;
+  const remove = async (i: number) => {
+    if (!(await confirm({ title: `حذف الأسبوع ${i + 1}؟`, message: "يُحذف الأسبوع بمهامه وأهدافه، وتُعاد أرقام الأسابيع التالية.", confirmLabel: "حذف الأسبوع", tone: "danger" }))) return;
     setWeeks(draft.weeks.filter((_, j) => j !== i));
     setSelected(Math.max(0, i - 1));
   };

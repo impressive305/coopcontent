@@ -6,6 +6,7 @@ import { ChevronDown, GraduationCap, Mail, Search } from "lucide-react";
 import { DEGREES, api, type ApplicationStatus, type CompanyApplication, type Opportunity } from "@/lib/api";
 import { notifyCountsChanged, useData } from "@/lib/use-data";
 import { Alert, Button, Card, Empty, StatusBadge, cx, formatDate, inputClass, useAction } from "../ui";
+import { useConfirm } from "../confirm-dialog";
 
 const STATUS_TABS: [ApplicationStatus | "ALL", string][] = [
   ["PENDING", "بانتظار قراركم"],
@@ -24,8 +25,9 @@ function ApplicantCard({ a, onDecided }: { a: CompanyApplication; onDecided: () 
   const action = useAction();
   const s = a.student;
 
-  const decide = (status: "ACCEPTED" | "REJECTED") => {
-    if (status === "REJECTED" && !window.confirm(`رفض طلب ${s.user.name}؟ لا يمكن التراجع عن القرار.`)) return;
+  const confirm = useConfirm();
+  const decide = async (status: "ACCEPTED" | "REJECTED") => {
+    if (status === "REJECTED" && !(await confirm({ title: `رفض طلب ${s.user.name}؟`, message: "يرى المتقدم أن طلبه رُفض، ولا يمكن التراجع عن هذا القرار.", confirmLabel: "رفض الطلب", tone: "danger" }))) return;
     action.run(() => api(`/applications/${a.id}/decision`, { method: "PATCH", body: status === "ACCEPTED" ? { status, startDate } : { status } }))
       .then((ok) => ok && onDecided());
   };

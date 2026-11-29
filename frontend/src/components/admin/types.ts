@@ -85,5 +85,3 @@ export const REVIEW_BADGES: Record<CompanyReview, string> = {
 
 export const ROLE_LABELS: Record<Role, string> = { STUDENT: "طالب", COMPANY: "جهة تدريب", SUPERVISOR: "مشرف أكاديمي", ADMIN: "مسؤول" };
 
-// Confirmation for destructive actions that cannot be undone.
-export const confirmDelete = (what: string) => window.confirm(`حذف ${what} نهائياً؟ لا يمكن التراجع عن ذلك.`);

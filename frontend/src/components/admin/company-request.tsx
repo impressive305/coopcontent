@@ -8,6 +8,7 @@ import { AccreditedBadge, LogoUploader } from "../company-logo";
 import { CompanyProfileForm } from "../company-profile-form";
 import { Alert, Button, Drawer, Field, StatusBadge, cx, formatDate, inputClass, useAction } from "../ui";
 import { REVIEW_BADGES, type AdminCompanyDetails } from "./types";
+import { useConfirm, type ConfirmOptions } from "../confirm-dialog";
 
 // What the training unit usually collects before approving a company.
 const REQUIRED: { label: string; done: (c: AdminCompanyDetails) => boolean }[] = [
@@ -29,9 +30,13 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 // Grants or removes the accreditation badge (independent of whether the company is listed).
 export function AccreditationButton({ company, onChanged }: { company: { id: number; name: string; accredited: boolean }; onChanged: () => void }) {
   const action = useAction();
-  const toggle = () => {
+  const confirm = useConfirm();
+  const toggle = async () => {
     const next = !company.accredited;
-    if (!window.confirm(next ? `منح «${company.name}» علامة الاعتماد؟ ستظهر العلامة للطلاب بجانب اسمها.` : `سحب علامة الاعتماد من «${company.name}»؟`)) return;
+    const ok = await confirm(next
+      ? { title: `منح «${company.name}» علامة الاعتماد؟`, message: "تظهر علامة «جهة معتمدة» للطلاب بجانب اسم الجهة في الدليل.", confirmLabel: "منح العلامة" }
+      : { title: `سحب علامة الاعتماد من «${company.name}»؟`, message: "تبقى الجهة ظاهرة للطلاب، لكن بدون علامة «جهة معتمدة».", confirmLabel: "سحب العلامة", tone: "danger" });
+    if (!ok) return;
     action.run(() => api(`/admin/companies/${company.id}/accreditation`, { method: "PATCH", body: { accredited: next } })).then((ok) => ok && onChanged());
   };
   return (
@@ -64,8 +69,9 @@ export function CompanyRequest({ id, onChanged, onClose }: { id: number; onChang
   const action = useAction();
   const changed = () => { reload(); onChanged(); };
 
-  const setStatus = (status: CompanyReview, confirmText?: string) => {
-    if (confirmText && !window.confirm(confirmText)) return;
+  const confirm = useConfirm();
+  const setStatus = async (status: CompanyReview, ask?: ConfirmOptions) => {
+    if (ask && !(await confirm(ask))) return;
     action.run(() => api(`/admin/companies/${id}/review`, { method: "PATCH", body: { status, note: note.trim() || undefined } }))
       .then((ok) => { if (ok) { setNote(""); changed(); } });
   };
@@ -155,10 +161,10 @@ export function CompanyRequest({ id, onChanged, onClose }: { id: number; onChang
             <div className="flex flex-wrap gap-2">
               {c.reviewStatus === "PENDING" && <Button variant="secondary" disabled={action.busy} onClick={() => setStatus("CONTACTED")}>تم التواصل</Button>}
               {c.reviewStatus !== "APPROVED" && (
-                <Button disabled={action.busy} onClick={() => setStatus("APPROVED", `قبول طلب «${c.name}»؟ ستظهر للطلاب ويمكنها نشر الفرص.`)}>قبول الطلب</Button>
+                <Button disabled={action.busy} onClick={() => setStatus("APPROVED", { title: `قبول طلب «${c.name}»؟`, message: "تظهر الجهة للطلاب في الدليل، ويمكنها نشر الفرص واستقبال الطلبات.", confirmLabel: "قبول الطلب" })}>قبول الطلب</Button>
               )}
               {c.reviewStatus !== "REJECTED" && (
-                <Button variant="danger" disabled={action.busy} onClick={() => setStatus("REJECTED", `${c.reviewStatus === "APPROVED" ? "إلغاء قبول" : "رفض طلب"} «${c.name}»؟ لن تظهر للطلاب ولن تنشر فرصاً.`)}>
+                <Button variant="danger" disabled={action.busy} onClick={() => setStatus("REJECTED", { title: `${c.reviewStatus === "APPROVED" ? "إلغاء قبول" : "رفض طلب"} «${c.name}»؟`, message: "لن تظهر الجهة للطلاب، ولن تستطيع نشر الفرص. يمكنك إعادة فتح الطلب لاحقاً.", confirmLabel: c.reviewStatus === "APPROVED" ? "إلغاء القبول" : "رفض الطلب", tone: "danger" })}>
                   {c.reviewStatus === "APPROVED" ? "إلغاء القبول" : "رفض الطلب"}
                 </Button>
               )}

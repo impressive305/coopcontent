@@ -9,6 +9,7 @@ import { TicketThread } from "../support/thread";
 import { notifyTicketsChanged } from "../support/tickets";
 import { Alert, Button, Card, Drawer, Empty, StatusBadge, cx, formatDate, inputClass, useAction } from "../ui";
 import { ROLE_LABELS } from "./types";
+import { useConfirm } from "../confirm-dialog";
 
 const STATUSES = Object.keys(STATUS_LABELS) as TicketStatus[];
 type View = "awaiting" | TicketStatus | "all";
@@ -103,8 +104,9 @@ function AdminTicketView({ id, onChanged, onClose }: { id: number; onChanged: ()
   const changed = () => { reload(); onChanged(); };
   const update = (body: { status?: TicketStatus; priority?: "NORMAL" | "HIGH" }) =>
     action.run(() => api(`/admin/tickets/${id}`, { method: "PATCH", body })).then((ok) => ok && changed());
-  const setStatus = (status: TicketStatus) => {
-    if (status === "CLOSED" && !window.confirm("إغلاق التذكرة؟ لن يستطيع المستخدم الرد عليها بعد ذلك، ويمكنك إعادة فتحها لاحقاً.")) return;
+  const confirm = useConfirm();
+  const setStatus = async (status: TicketStatus) => {
+    if (status === "CLOSED" && !(await confirm({ title: "إغلاق التذكرة؟", message: "لن يستطيع المستخدم الرد عليها بعد الإغلاق، ويمكنك إعادة فتحها لاحقاً.", confirmLabel: "إغلاق التذكرة" }))) return;
     update({ status });
   };
 

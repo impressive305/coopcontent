@@ -9,7 +9,8 @@ import { SOURCE_LABELS } from "../student/plan-shared";
 import { Alert, Button, Card, Drawer, Empty, Field, Select, StatusBadge, cx, formValues, formatDate, useAction } from "../ui";
 import { SUPERVISOR_ROLE_ENABLED } from "@/lib/features";
 import { PASSWORD_HINT, PASSWORD_MIN_LENGTH } from "@/lib/password";
-import { ROLE_LABELS, confirmDelete, type AdminPlacement, type AdminUser, type AdminUserDetails } from "./types";
+import { ROLE_LABELS, type AdminPlacement, type AdminUser, type AdminUserDetails } from "./types";
+import { useConfirm } from "../confirm-dialog";
 
 const ROLE_TABS = ([["", "الكل"], ["STUDENT", "الطلاب"], ["COMPANY", "الجهات"], ["SUPERVISOR", "المشرفون"], ["ADMIN", "المسؤولون"]] as [Role | "", string][])
   .filter(([role]) => role !== "SUPERVISOR" || SUPERVISOR_ROLE_ENABLED);
@@ -101,6 +102,7 @@ function StudentProfileForm({ user, onSaved }: { user: AdminUserDetails; onSaved
 }
 
 function UserDetails({ id, onChanged, onClose }: { id: number; onChanged: () => void; onClose: () => void }) {
+  const confirm = useConfirm();
   const { data: u, error, reload } = useData<AdminUserDetails>(`/admin/users/${id}`);
   const action = useAction();
   const [password, setPassword] = useState("");
@@ -113,7 +115,7 @@ function UserDetails({ id, onChanged, onClose }: { id: number; onChanged: () => 
     patch({ name, email });
   };
   const remove = async () => {
-    if (!u || !confirmDelete(`حساب ${u.name} وكل بياناته`)) return;
+    if (!u || !(await confirm({ title: `حذف حساب ${u.name}؟`, message: "يُحذف الحساب مع كل بياناته (الخطط والطلبات والتدريب والتقارير والتذاكر) نهائياً، ولا يمكن التراجع عن ذلك.", confirmLabel: "حذف الحساب", tone: "danger" }))) return;
     if (await action.run(() => api(`/admin/users/${id}`, { method: "DELETE" }))) { onChanged(); onClose(); }
   };
 

@@ -10,7 +10,8 @@ import { AccreditedBadge, CompanyLogo, LogoUploader } from "../company-logo";
 import { CompanyProfileForm } from "../company-profile-form";
 import { Alert, Button, Card, Empty, StatusBadge, cx, useAction } from "../ui";
 import { AccreditationButton, CompanyRequest } from "./company-request";
-import { REVIEW_BADGES, confirmDelete, type AdminCompany } from "./types";
+import { REVIEW_BADGES, type AdminCompany } from "./types";
+import { useConfirm } from "../confirm-dialog";
 
 const isOpenRequest = (c: AdminCompany) => c.reviewStatus === "PENDING" || c.reviewStatus === "CONTACTED";
 
@@ -20,9 +21,12 @@ function CompanyRow({ company: c, onChanged, onReview }: { company: AdminCompany
   const run = (fn: () => Promise<unknown>) => action.run(fn).then((ok) => ok && onChanged());
   const { user } = useAuth();
   const canDelete = can(user, "SYSTEM");
-  const remove = () => {
-    const what = c.user ? `«${c.name}» مع حساب الجهة وفرصها ومتدربيها` : `«${c.name}» وفرصها ومتدربيها`;
-    if (confirmDelete(what)) run(() => api(`/admin/companies/${c.id}`, { method: "DELETE" }));
+  const confirm = useConfirm();
+  const remove = async () => {
+    const message = c.user
+      ? "تُحذف الجهة مع حساب مسؤولها وفرصها ومتدربيها وتقاريرهم نهائياً، ولا يمكن التراجع عن ذلك."
+      : "تُحذف الجهة مع فرصها ومتدربيها وتقاريرهم نهائياً، ولا يمكن التراجع عن ذلك.";
+    if (await confirm({ title: `حذف «${c.name}»؟`, message, confirmLabel: "حذف الجهة", tone: "danger" })) run(() => api(`/admin/companies/${c.id}`, { method: "DELETE" }));
   };
 
   return (

@@ -5,7 +5,8 @@ import { Plus } from "lucide-react";
 import { WORK_MODES, api, type ApplicationStatus, type WorkMode } from "@/lib/api";
 import { useData } from "@/lib/use-data";
 import { Alert, Button, Card, Empty, Field, Select, StatusBadge, formValues, formatDate, useAction } from "../ui";
-import { confirmDelete, type AdminCompany, type AdminOpportunity } from "./types";
+import { type AdminCompany, type AdminOpportunity } from "./types";
+import { useConfirm } from "../confirm-dialog";
 
 type AdminApplication = {
   id: number;
@@ -67,6 +68,7 @@ function NewOpportunityForm({ onCreated }: { onCreated: () => void }) {
 }
 
 export function AdminOpportunities() {
+  const confirm = useConfirm();
   const opportunities = useData<AdminOpportunity[]>("/admin/opportunities");
   const applications = useData<AdminApplication[]>("/admin/applications");
   const [adding, setAdding] = useState(false);
@@ -98,7 +100,11 @@ export function AdminOpportunities() {
                   <Button variant="secondary" disabled={action.busy} onClick={() => run(() => api(`/admin/opportunities/${o.id}`, { method: "PATCH", body: { isOpen: !o.isOpen } }))}>
                     {o.isOpen ? "إغلاق" : "إعادة فتح"}
                   </Button>
-                  <Button variant="danger" disabled={action.busy} onClick={() => confirmDelete(`الفرصة «${o.title}» وطلباتها`) && run(() => api(`/admin/opportunities/${o.id}`, { method: "DELETE" }))}>حذف</Button>
+                  <Button variant="danger" disabled={action.busy} onClick={async () => {
+                    if (await confirm({ title: `حذف فرصة «${o.title}»؟`, message: `تُحذف الفرصة مع طلبات التقديم عليها (${o._count.applications}) نهائياً. إن أردت إيقاف التقديم فقط، أغلقها بدلاً من الحذف.`, confirmLabel: "حذف الفرصة", tone: "danger" })) {
+                      run(() => api(`/admin/opportunities/${o.id}`, { method: "DELETE" }));
+                    }
+                  }}>حذف</Button>
                 </div>
               </li>
             );

@@ -22,7 +22,8 @@ export function Card({ title, description, actions, children, className }: { tit
   );
 }
 
-export function Button({ variant = "primary", className, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "secondary" | "danger" | "ghost" }) {
+// ComponentProps includes `ref` (React 19 passes it as a prop), so a caller can focus the button.
+export function Button({ variant = "primary", className, ...props }: React.ComponentProps<"button"> & { variant?: "primary" | "secondary" | "danger" | "ghost" }) {
   return (
     <button
       {...props}

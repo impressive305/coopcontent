@@ -6,6 +6,7 @@ import { ADMIN_PERMISSIONS, api, type AdminPermission } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { useData } from "@/lib/use-data";
 import { Alert, Button, Card, Drawer, Empty, Field, cx, formatDate, useAction } from "../ui";
+import { useConfirm } from "../confirm-dialog";
 
 type Staff = { id: number; name: string; email: string; isActive: boolean; adminPermissions: AdminPermission[]; mustChangePassword: boolean; createdAt: string };
 
@@ -117,12 +118,13 @@ export function AdminStaff() {
   const [panel, setPanel] = useState<Panel | null>(null);
   const action = useAction();
 
-  const setActive = (s: Staff) => {
-    if (s.isActive && !window.confirm(`إيقاف حساب ${s.name}؟ لن يتمكن من الدخول حتى تعيد تفعيله.`)) return;
+  const confirm = useConfirm();
+  const setActive = async (s: Staff) => {
+    if (s.isActive && !(await confirm({ title: `إيقاف حساب ${s.name}؟`, message: "تُنهى جلسته فوراً، ولن يتمكن من الدخول حتى تعيد تفعيل الحساب.", confirmLabel: "إيقاف الحساب", tone: "danger" }))) return;
     action.run(() => api(`/admin/staff/${s.id}`, { method: "PATCH", body: { isActive: !s.isActive } })).then((ok) => { if (ok) staff.reload(); });
   };
-  const reset = (s: Staff) => {
-    if (!window.confirm(`إعادة تعيين كلمة مرور ${s.name}؟ تُنهى جلساته المفتوحة، ويختار كلمة مرور جديدة عند دخوله.`)) return;
+  const reset = async (s: Staff) => {
+    if (!(await confirm({ title: `كلمة مرور مؤقتة جديدة لـ ${s.name}؟`, message: "تتوقف كلمة مروره الحالية وتُنهى جلساته المفتوحة، ثم يختار كلمة مرور جديدة عند دخوله بالمؤقتة.", confirmLabel: "إنشاء كلمة مؤقتة" }))) return;
     let password = "";
     action.run(async () => { password = (await api<{ temporaryPassword: string }>(`/admin/staff/${s.id}/reset-password`, { method: "POST" })).temporaryPassword; })
       .then((ok) => { if (ok) { staff.reload(); setPanel({ kind: "reset", staff: s, password }); } });

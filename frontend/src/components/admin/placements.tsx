@@ -7,7 +7,8 @@ import { notifyCountsChanged, useData } from "@/lib/use-data";
 import { SUPERVISOR_ROLE_ENABLED } from "@/lib/features";
 import { ReportsList } from "../reports";
 import { Alert, Button, Card, Empty, Field, Select, StatusBadge, formValues, formatDate, inputClass, useAction } from "../ui";
-import { confirmDelete, type AdminCompany, type AdminPlacement, type AdminUser } from "./types";
+import { type AdminCompany, type AdminPlacement, type AdminUser } from "./types";
+import { useConfirm } from "../confirm-dialog";
 
 type Supervisor = { id: number; name: string; _count: { supervisedUnits: number } };
 
@@ -122,8 +123,11 @@ export function AdminPlacements() {
   // Oldest first, so nobody waits longest.
   const pending = (placements.data ?? []).filter((p) => p.verification === "PENDING").sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const patch = (id: number, body: object) => action.run(() => api(`/admin/placements/${id}`, { method: "PATCH", body })).then((ok) => ok && reload());
-  const remove = (p: AdminPlacement) =>
-    confirmDelete(`تدريب ${p.student.user.name} وتقاريره`) && action.run(() => api(`/admin/placements/${p.id}`, { method: "DELETE" })).then((ok) => ok && reload());
+  const confirm = useConfirm();
+  const remove = async (p: AdminPlacement) => {
+    if (!(await confirm({ title: `حذف تدريب ${p.student.user.name}؟`, message: "يُحذف التدريب مع تقاريره وخطاب القبول نهائياً، ولا يمكن التراجع عن ذلك.", confirmLabel: "حذف التدريب", tone: "danger" }))) return;
+    action.run(() => api(`/admin/placements/${p.id}`, { method: "DELETE" })).then((ok) => { if (ok) reload(); });
+  };
 
   return (
     <>

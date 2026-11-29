@@ -6,6 +6,7 @@ import { Banknote, CalendarClock, MapPin, Pencil, Plus, Trash2, Users } from "lu
 import { WORK_MODES, api, isAcceptingApplications, type Opportunity, type WorkMode } from "@/lib/api";
 import { notifyCountsChanged, useData } from "@/lib/use-data";
 import { Alert, Button, Card, Drawer, Empty, Field, Select, cx, formValues, formatDate, useAction } from "../ui";
+import { useConfirm } from "../confirm-dialog";
 
 const day = (iso: string) => iso.slice(0, 10);
 
@@ -73,8 +74,9 @@ function OpportunityCard({ o, onEdit, onChanged }: { o: Opportunity; onEdit: () 
   const expired = o.isOpen && !accepting;
 
   const toggle = () => action.run(() => api(`/opportunities/${o.id}`, { method: "PATCH", body: { isOpen: !o.isOpen } })).then((ok) => ok && onChanged());
-  const remove = () => {
-    if (!window.confirm(`حذف فرصة «${o.title}» نهائياً؟`)) return;
+  const confirm = useConfirm();
+  const remove = async () => {
+    if (!(await confirm({ title: `حذف فرصة «${o.title}»؟`, message: "تُحذف الفرصة نهائياً ولا تظهر للطلاب. لا يمكن التراجع عن ذلك.", confirmLabel: "حذف الفرصة", tone: "danger" }))) return;
     action.run(() => api(`/opportunities/${o.id}`, { method: "DELETE" })).then((ok) => ok && onChanged());
   };
 
