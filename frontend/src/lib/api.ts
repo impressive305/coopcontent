@@ -40,7 +40,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   "Password must include letters and numbers": "كلمة المرور يجب أن تجمع أحرفاً وأرقاماً.",
   "Password is too common": "كلمة المرور شائعة وسهلة التخمين، اختر غيرها.",
   "Password must not contain your name or email": "كلمة المرور يجب ألا تحتوي على اسمك أو بريدك.",
-  "Too many open tickets": "لديك عدة تذاكر مفتوحة. أغلق ما حُلّ منها قبل فتح تذكرة جديدة.",
+  "Too many open tickets": "لديك عدة تذاكر قيد المعالجة. أضف سؤالك في إحداها، أو انتظر حتى يحلّها فريق الدعم.",
   "Ticket is closed": "هذه التذكرة مغلقة.",
   "Nothing to update": "لا يوجد ما يُحدَّث.",
   "Ticket not found": "التذكرة غير موجودة.",
