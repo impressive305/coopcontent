@@ -6,6 +6,7 @@ import { currentCompany } from '../lib/actors.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 import { deleteLogo, logoUploadSchema, logoVersion, logoVersionSelect, saveLogo } from '../lib/logos.js';
+import { applicantSelect } from './opportunities.js';
 
 const router = Router();
 router.use(authenticate);
@@ -70,9 +71,54 @@ router.patch('/me', requireRole('COMPANY'), validate(companyProfileSchema.partia
   res.json(await prisma.company.update({ where: { id: company.id }, data: req.body }));
 });
 
+// Everyone who applied to the company's opportunities, newest first, optionally narrowed.
+const applicationsQuery = z.object({
+  status: z.enum(['PENDING', 'ACCEPTED', 'REJECTED', 'WITHDRAWN']).optional(),
+  opportunityId: z.coerce.number().int().positive().optional(),
+});
+
+router.get('/me/applications', requireRole('COMPANY'), validate(applicationsQuery, 'query'), async (req, res) => {
+  const company = await currentCompany(req.user.id);
+  const { status, opportunityId } = req.validQuery;
+  const applications = await prisma.application.findMany({
+    // Scoped to this company's opportunities, whatever opportunityId is asked for.
+    where: { status, opportunityId, opportunity: { companyId: company.id } },
+    include: {
+      student: { select: applicantSelect },
+      opportunity: { select: { id: true, title: true, seats: true, isOpen: true } },
+    },
+    orderBy: { createdAt: 'desc' },
+    take: 1000,
+  });
+  res.json(applications);
+});
+
+// The company's overview numbers.
+router.get('/me/stats', requireRole('COMPANY'), async (req, res) => {
+  const company = await currentCompany(req.user.id);
+  const mine = { companyId: company.id };
+  const [opportunities, openOpportunities, applications, trainees, completed] = await Promise.all([
+    prisma.opportunity.count({ where: mine }),
+    prisma.opportunity.count({ where: { ...mine, ...openOpportunity() } }),
+    prisma.application.groupBy({ by: ['status'], where: { opportunity: mine }, _count: true }),
+    // The company only counts trainees the training unit has verified.
+    prisma.placement.count({ where: { ...mine, status: 'ACTIVE', verification: 'VERIFIED' } }),
+    prisma.placement.count({ where: { ...mine, status: 'COMPLETED', verification: 'VERIFIED' } }),
+  ]);
+  res.json({
+    opportunities,
+    openOpportunities,
+    applications: Object.fromEntries(applications.map((a) => [a.status, a._count])),
+    trainees,
+    completed,
+  });
+});
+
 router.get('/:id', async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id < 1) throw notFound('Company');
   const company = await prisma.company.findFirst({
-    where: { id: Number(req.params.id), verified: true },
+    where: { id, verified: true },
     include: { ...directoryInclude, opportunities: { where: openOpportunity(), orderBy: { deadline: 'asc' } } },
   });
   if (!company) throw notFound('Company');

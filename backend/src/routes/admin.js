@@ -9,7 +9,7 @@ import { authenticate, requireRole } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 import { companyProfileSchema } from './companies.js';
 import { deleteLogo, logoUploadSchema, logoVersion, logoVersionSelect, saveLogo } from '../lib/logos.js';
-import { opportunitySchema } from './opportunities.js';
+import { opportunitySchema, opportunityUpdateSchema } from './opportunities.js';
 import { assertSupervisorRoleEnabled, supervisorRoleEnabled } from '../lib/features.js';
 import { DEGREES } from '../lib/degrees.js';
 import { LIVE_PLACEMENT } from './placements.js';
@@ -307,7 +307,7 @@ router.post('/opportunities', validate(opportunitySchema.extend({ companyId: z.i
   res.status(201).json(await prisma.opportunity.create({ data: req.body }));
 });
 
-router.patch('/opportunities/:id', validate(opportunitySchema.extend({ isOpen: z.boolean() }).partial()), async (req, res) => {
+router.patch('/opportunities/:id', validate(opportunityUpdateSchema), async (req, res) => {
   res.json(await prisma.opportunity.update({ where: { id: id(req) }, data: req.body }));
 });
 

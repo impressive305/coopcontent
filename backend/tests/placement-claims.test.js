@@ -113,8 +113,10 @@ describe('a student reports their own acceptance', () => {
     const adminRecord = { studentId, companyId: company.id, title: 'Trainee', startDate: iso(0), endDate: iso(100) };
     expect((await api().post('/api/admin/placements').set(auth(admin)).send(adminRecord)).status).toBe(409);
 
-    // A rejected report no longer blocks a new one.
+    // A rejected report no longer blocks a new one, nor applying through the platform.
     await api().patch(`/api/admin/placements/${id}/verification`).set(auth(admin)).send({ status: 'REJECTED', note: 'Not a co-op program.' });
+    const opportunity = await prisma.opportunity.create({ data: { companyId: company.id, title: 'Trainee', description: 'A real co-op opportunity.', major: 'CS', city: 'Riyadh', seats: 1, durationWeeks: 12, deadline: new Date(Date.now() + 30 * DAY) } });
+    expect((await api().post('/api/applications').set(auth(s)).send({ opportunityId: opportunity.id })).status).toBe(201);
     expect((await api().post('/api/placements/claim').set(auth(s)).send(claim(company.id))).status).toBe(201);
     // ...but the old one cannot come back alongside it.
     expect((await api().put(`/api/placements/${id}/claim`).set(auth(s)).send(claim(company.id, { letter: undefined }))).status).toBe(409);

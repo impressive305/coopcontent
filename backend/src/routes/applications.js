@@ -32,7 +32,7 @@ router.post('/', requireRole('STUDENT'), validate(applySchema), async (req, res)
   if (!opportunity.isOpen || opportunity.deadline < new Date()) {
     throw new HttpError(409, 'Opportunity is closed');
   }
-  const active = await prisma.placement.findFirst({ where: { studentId: student.id, status: 'ACTIVE' } });
+  const active = await prisma.placement.findFirst({ where: { studentId: student.id, ...LIVE_PLACEMENT } });
   if (active) throw new HttpError(409, 'Student already has an active placement');
 
   const application = await prisma.application.create({

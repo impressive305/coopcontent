@@ -218,13 +218,25 @@ model CompanyLogo {
   @@map("company_logos")
 }
 
+// Where the trainee works.
+enum WorkMode {
+  ONSITE
+  REMOTE
+  HYBRID
+}
+
 model Opportunity {
   id            Int      @id @default(autoincrement())
   companyId     Int      @map("company_id")
   title         String
   description   String
+  // What applicants need (skills, GPA, documents); shown to students.
+  requirements  String?
   major         String
   city          String
+  workMode      WorkMode @default(ONSITE) @map("work_mode")
+  // Whether the company pays a training allowance.
+  paid          Boolean  @default(false)
   seats         Int
   durationWeeks Int      @map("duration_weeks")
   deadline      DateTime
