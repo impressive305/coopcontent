@@ -5,7 +5,7 @@ import { AdminCompanies } from "@/components/admin/companies";
 
 export default function Page() {
   return (
-    <AdminOnly>
+    <AdminOnly permission="COMPANIES">
       <AdminCompanies />
     </AdminOnly>
   );

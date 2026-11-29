@@ -4,19 +4,21 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
-  Briefcase, Building2, CalendarCheck, ClipboardList, FileText, GraduationCap, LayoutDashboard, LifeBuoy, LogOut, Menu, Route, UserRound, Users, X,
+  Briefcase, ShieldCheck, ScrollText, KeyRound, Building2, CalendarCheck, ClipboardList, FileText, GraduationCap, LayoutDashboard, LifeBuoy, LogOut, Menu, Route, UserRound, Users, X,
   type LucideIcon,
 } from "lucide-react";
-import type { Role, User } from "@/lib/api";
+import { can, type AdminPermission, type Role, type User } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { COUNTS_CHANGED, useData } from "@/lib/use-data";
 import { ThemeToggle } from "../theme-toggle";
 import { cx } from "../ui";
 
-type NavItem = { href: string; label: string; description: string; icon: LucideIcon; badge?: string };
+// `permission`: staff see an item only when they hold it (system administrators see all).
+type NavItem = { href: string; label: string; description: string; icon: LucideIcon; badge?: string; permission?: AdminPermission };
 type NavGroup = { title?: string; items: NavItem[] };
 
 const supportItem: NavItem = { href: "/dashboard/support", label: "الدعم الفني", description: "تذاكرك مع فريق إدارة المنصة", icon: LifeBuoy };
+const accountItem: NavItem = { href: "/dashboard/account", label: "كلمة المرور", description: "حسابك وتغيير كلمة المرور", icon: KeyRound };
 
 const navByRole: Record<Role, NavGroup[]> = {
   STUDENT: [
@@ -35,6 +37,7 @@ const navByRole: Record<Role, NavGroup[]> = {
       items: [
         { href: "/dashboard/profile", label: "الملف الشخصي", description: "بياناتك الأكاديمية ومهاراتك", icon: UserRound },
         supportItem,
+        accountItem,
       ],
     },
   ],
@@ -54,6 +57,7 @@ const navByRole: Record<Role, NavGroup[]> = {
       items: [
         { href: "/dashboard/company/profile", label: "ملف الجهة", description: "البيانات والشعار كما يراها الطلاب", icon: Building2 },
         supportItem,
+        accountItem,
       ],
     },
   ],
@@ -64,21 +68,34 @@ const navByRole: Record<Role, NavGroup[]> = {
     {
       title: "الإدارة",
       items: [
-        { href: "/dashboard/manage/users", label: "المستخدمون", description: "كل الحسابات المسجلة وصلاحياتها", icon: Users },
-        { href: "/dashboard/manage/companies", label: "جهات التدريب", description: "الدليل الذي يراه الطلاب، وطلبات التسجيل وعلامة الاعتماد والشعارات", icon: Building2 },
-        { href: "/dashboard/manage/opportunities", label: "الفرص والطلبات", description: "الفرص المنشورة على المنصة وطلبات الطلاب", icon: Briefcase },
-        { href: "/dashboard/manage/placements", label: "حالات التدريب", description: "المتدربون الحاليون وتقاريرهم", icon: GraduationCap },
-        { href: "/dashboard/manage/tickets", label: "تذاكر الدعم", description: "مشكلات واستفسارات المستخدمين والرد عليها", icon: LifeBuoy },
+        { href: "/dashboard/manage/users", label: "المستخدمون", description: "كل الحسابات المسجلة وصلاحياتها", icon: Users, permission: "SYSTEM" },
+        { href: "/dashboard/manage/companies", label: "جهات التدريب", description: "الدليل الذي يراه الطلاب، وطلبات التسجيل وعلامة الاعتماد والشعارات", icon: Building2, permission: "COMPANIES" },
+        { href: "/dashboard/manage/opportunities", label: "الفرص والطلبات", description: "الفرص المنشورة على المنصة وطلبات الطلاب", icon: Briefcase, permission: "SYSTEM" },
+        { href: "/dashboard/manage/placements", label: "حالات التدريب", description: "المتدربون الحاليون وتقاريرهم", icon: GraduationCap, permission: "SYSTEM" },
+        { href: "/dashboard/manage/tickets", label: "تذاكر الدعم", description: "مشكلات واستفسارات المستخدمين والرد عليها", icon: LifeBuoy, permission: "SUPPORT" },
+      ],
+    },
+    {
+      title: "الفريق",
+      items: [
+        { href: "/dashboard/manage/staff", label: "الموظفون والصلاحيات", description: "أضف موظفين ووزّع الصلاحيات عليهم", icon: ShieldCheck, permission: "SYSTEM" },
+        { href: "/dashboard/manage/audit", label: "سجل العمليات", description: "من فعل ماذا ومتى، للعمليات الحساسة", icon: ScrollText, permission: "SYSTEM" },
+        accountItem,
       ],
     },
   ],
 };
 
-// The menu for this user: a company waiting for approval sees only its request and support.
-const navFor = (user: User): NavGroup[] =>
-  user.role === "COMPANY" && !user.company?.verified
-    ? [{ items: [{ href: "/dashboard", label: "حالة طلب التسجيل", description: "مراحل مراجعة طلب تسجيل جهتكم", icon: LayoutDashboard }] }, { title: "الحساب", items: [supportItem] }]
-    : navByRole[user.role];
+// The menu for this user: a company waiting for approval sees only its request and
+// support; staff see the areas their permissions cover.
+const navFor = (user: User): NavGroup[] => {
+  if (user.role === "COMPANY" && !user.company?.verified) {
+    return [{ items: [{ href: "/dashboard", label: "حالة طلب التسجيل", description: "مراحل مراجعة طلب تسجيل جهتكم", icon: LayoutDashboard }] }, { title: "الحساب", items: [supportItem, accountItem] }];
+  }
+  return navByRole[user.role]
+    .map((g) => ({ ...g, items: g.items.filter((i) => !i.permission || can(user, i.permission)) }))
+    .filter((g) => g.items.length > 0);
+};
 
 export const roleLabels: Record<Role, string> = { STUDENT: "طالب", COMPANY: "جهة تدريب", SUPERVISOR: "مشرف أكاديمي", ADMIN: "مسؤول النظام" };
 

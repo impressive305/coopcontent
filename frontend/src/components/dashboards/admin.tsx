@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { useData } from "@/lib/use-data";
+import { can } from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
 import { REVIEW_BADGES, ROLE_LABELS, type AdminCompany, type AdminUser } from "../admin/types";
 import { Alert, Card, Empty, StatusBadge, formatDate } from "../ui";
 
@@ -55,13 +57,15 @@ const More = ({ href }: { href: string }) => (
 );
 
 export function AdminDashboard() {
+  const { user } = useAuth();
   const stats = useData<Stats>("/admin/stats");
-  const users = useData<AdminUser[]>("/admin/users");
-  const pending = useData<AdminCompany[]>("/admin/companies?status=PENDING,CONTACTED");
+  // Each panel only for the staff whose permissions cover it.
+  const users = useData<AdminUser[]>(can(user, "SYSTEM") ? "/admin/users" : null);
+  const pending = useData<AdminCompany[]>(can(user, "COMPANIES") ? "/admin/companies?status=PENDING,CONTACTED" : null);
 
   return (
     <>
-      {stats.data && <StatTiles stats={stats.data} />}
+      {stats.data && can(user, "SYSTEM") && <StatTiles stats={stats.data} />}
       <Alert>{stats.error}</Alert>
 
       <div className="grid gap-6 lg:grid-cols-2">

@@ -66,6 +66,13 @@ const ERROR_MESSAGES: Record<string, string> = {
   "Application has already been decided": "سبق اتخاذ قرار في هذا الطلب.",
   "Company must be verified by an admin first": "يمكنكم نشر الفرص بعد قبول طلب تسجيل الجهة.",
   "Opportunity is closed": "انتهى التقديم على هذه الفرصة.",
+  "Password change required": "غيّر كلمة المرور المؤقتة أولاً للمتابعة.",
+  "Current password is incorrect": "كلمة المرور الحالية غير صحيحة.",
+  "New password must differ from the current one": "اختر كلمة مرور مختلفة عن الحالية.",
+  "You cannot change your own access": "لا يمكنك تعديل صلاحياتك أو حسابك بنفسك. يتولى ذلك مسؤول نظام آخر.",
+  "At least one active system administrator must remain": "يجب أن يبقى مسؤول نظام واحد نشط على الأقل.",
+  "You cannot suspend your own account": "لا يمكنك إيقاف حسابك بنفسك.",
+  "You cannot delete your own account": "لا يمكنك حذف حسابك بنفسك.",
 };
 
 export async function api<T = unknown>(path: string, options: { method?: string; body?: unknown } = {}): Promise<T> {
@@ -102,7 +109,22 @@ export type User = {
   createdAt?: string;
   student?: { major: string; university: string; universityId: string; degree: Degree | null; gpa: string | null; gpaScale: number | null; skills: string[] } | null;
   company?: { id: number; name: string; verified: boolean; reviewStatus?: CompanyReview } | null;
+  // Staff (role ADMIN) only.
+  adminPermissions?: AdminPermission[];
+  // A temporary password is in place: nothing works until it is replaced.
+  mustChangePassword?: boolean;
 };
+
+export type AdminPermission = "SYSTEM" | "SUPPORT" | "COMPANIES";
+export const ADMIN_PERMISSIONS: Record<AdminPermission, { label: string; text: string }> = {
+  SYSTEM: { label: "مسؤول نظام", text: "كل الصلاحيات: الحسابات والموظفون، والفرص والتدريب، والجهات، والدعم الفني، وسجل العمليات." },
+  SUPPORT: { label: "دعم فني", text: "تذاكر الدعم فقط: الرد على المستخدمين وتغيير حالات التذاكر." },
+  COMPANIES: { label: "قبول الجهات", text: "طلبات تسجيل الجهات ودليل الجهات: المراجعة والتواصل والقبول والشعارات." },
+};
+
+// Whether a staff member may manage an area; system administrators may manage all.
+export const can = (user: Pick<User, "role" | "adminPermissions"> | null | undefined, permission: AdminPermission) =>
+  user?.role === "ADMIN" && !!user.adminPermissions && (user.adminPermissions.includes("SYSTEM") || user.adminPermissions.includes(permission));
 
 export type WorkMode = "ONSITE" | "REMOTE" | "HYBRID";
 export const WORK_MODES: Record<WorkMode, string> = { ONSITE: "حضوري", REMOTE: "عن بُعد", HYBRID: "مرن (حضوري وعن بُعد)" };
