@@ -1,48 +1,25 @@
 "use client";
 
 import { useState } from "react";
-import { ExternalLink, Inbox, Plus, Search } from "lucide-react";
-import { api } from "@/lib/api";
+import Link from "next/link";
+import { ArrowLeft, ExternalLink, Inbox, Plus, Search } from "lucide-react";
+import { api, can } from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
 import { useData } from "@/lib/use-data";
 import { AccreditedBadge, CompanyLogo, LogoUploader } from "../company-logo";
 import { CompanyProfileForm } from "../company-profile-form";
-import { Alert, Button, Card, Empty, StatusBadge, cx, formatDate, useAction } from "../ui";
+import { Alert, Button, Card, Empty, StatusBadge, cx, useAction } from "../ui";
 import { AccreditationButton, CompanyRequest } from "./company-request";
 import { REVIEW_BADGES, confirmDelete, type AdminCompany } from "./types";
 
 const isOpenRequest = (c: AdminCompany) => c.reviewStatus === "PENDING" || c.reviewStatus === "CONTACTED";
 
-// Sign-up requests waiting on the training unit, oldest first.
-function Requests({ companies, onOpen }: { companies: AdminCompany[]; onOpen: (id: number) => void }) {
-  const open = companies.filter(isOpenRequest).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-  return (
-    <Card
-      title={<span className="flex items-center gap-2"><Inbox className="size-5 text-brand" />طلبات تسجيل الجهات ({open.length})</span>}
-      description="راجع كل طلب، وتواصل مع مسؤول التدريب، واستكمل بيانات الجهة، ثم اعتمدها أو ارفضها."
-    >
-      {open.length === 0 ? <Empty>لا توجد طلبات بانتظار المراجعة.</Empty> : (
-        <ul className="divide-y divide-line">
-          {open.map((c) => (
-            <li key={c.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-              <div className="min-w-0">
-                <p className="flex flex-wrap items-center gap-2 font-medium">{c.name}<StatusBadge status={REVIEW_BADGES[c.reviewStatus]} /></p>
-                <p className="text-xs text-subtle">
-                  {c.user?.name} · <span dir="ltr">{c.user?.email}</span> · {c.city} · {c.sector} · قُدّم {formatDate(c.createdAt)}
-                </p>
-              </div>
-              <Button onClick={() => onOpen(c.id)}>مراجعة الطلب</Button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </Card>
-  );
-}
-
 function CompanyRow({ company: c, onChanged, onReview }: { company: AdminCompany; onChanged: () => void; onReview: () => void }) {
   const [editing, setEditing] = useState(false);
   const action = useAction();
   const run = (fn: () => Promise<unknown>) => action.run(fn).then((ok) => ok && onChanged());
+  const { user } = useAuth();
+  const canDelete = can(user, "SYSTEM");
   const remove = () => {
     const what = c.user ? `«${c.name}» مع حساب الجهة وفرصها ومتدربيها` : `«${c.name}» وفرصها ومتدربيها`;
     if (confirmDelete(what)) run(() => api(`/admin/companies/${c.id}`, { method: "DELETE" }));
@@ -81,7 +58,8 @@ function CompanyRow({ company: c, onChanged, onReview }: { company: AdminCompany
             </Button>
           )}
           <Button variant="secondary" onClick={() => setEditing(!editing)}>{editing ? "إغلاق" : "تعديل"}</Button>
-          <Button variant="danger" disabled={action.busy} onClick={remove}>حذف</Button>
+          {/* Deleting a company is for system administrators only (the API enforces it). */}
+          {canDelete && <Button variant="danger" disabled={action.busy} onClick={remove}>حذف</Button>}
         </div>
       </div>
       <Alert>{action.error}</Alert>
@@ -112,7 +90,12 @@ export function AdminCompanies() {
 
   return (
     <>
-      {companies.data && <Requests companies={companies.data} onOpen={setReviewing} />}
+      {pending > 0 && (
+        <Link href="/dashboard/manage/requests" className="flex items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 transition hover:border-amber-400 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">
+          <span className="flex items-center gap-2"><Inbox className="size-5" /><b>{pending}</b> طلبات تسجيل جهات بانتظار المراجعة</span>
+          <span className="flex items-center gap-1 font-medium">صفحة الطلبات<ArrowLeft className="size-4" /></span>
+        </Link>
+      )}
       <Card
         title="جهات التدريب"
         actions={<Button onClick={() => setAdding(!adding)} className="flex items-center gap-2"><Plus className="size-4" />{adding ? "إغلاق" : "إضافة جهة"}</Button>}

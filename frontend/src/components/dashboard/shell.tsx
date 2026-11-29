@@ -4,10 +4,10 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
-  Briefcase, ShieldCheck, ScrollText, KeyRound, Building2, CalendarCheck, ClipboardList, FileText, GraduationCap, LayoutDashboard, LifeBuoy, LogOut, Menu, Route, UserRound, Users, X,
+  Briefcase, Inbox, ShieldCheck, ScrollText, KeyRound, Building2, CalendarCheck, ClipboardList, FileText, GraduationCap, LayoutDashboard, LifeBuoy, LogOut, Menu, Route, UserRound, Users, X,
   type LucideIcon,
 } from "lucide-react";
-import { can, type AdminPermission, type Role, type User } from "@/lib/api";
+import { ADMIN_PERMISSIONS, can, type AdminPermission, type Role, type User } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { COUNTS_CHANGED, useData } from "@/lib/use-data";
 import { ThemeToggle } from "../theme-toggle";
@@ -69,7 +69,8 @@ const navByRole: Record<Role, NavGroup[]> = {
       title: "الإدارة",
       items: [
         { href: "/dashboard/manage/users", label: "المستخدمون", description: "كل الحسابات المسجلة وصلاحياتها", icon: Users, permission: "SYSTEM" },
-        { href: "/dashboard/manage/companies", label: "جهات التدريب", description: "الدليل الذي يراه الطلاب، وطلبات التسجيل وعلامة الاعتماد والشعارات", icon: Building2, permission: "COMPANIES" },
+        { href: "/dashboard/manage/requests", label: "طلبات تسجيل الجهات", description: "راجع طلبات الجهات وتواصل معها ثم اقبلها أو ارفضها", icon: Inbox, permission: "COMPANIES" },
+        { href: "/dashboard/manage/companies", label: "دليل الجهات", description: "الجهات التي يراها الطلاب، وعلامة الاعتماد والشعارات", icon: Building2, permission: "COMPANIES" },
         { href: "/dashboard/manage/opportunities", label: "الفرص والطلبات", description: "الفرص المنشورة على المنصة وطلبات الطلاب", icon: Briefcase, permission: "SYSTEM" },
         { href: "/dashboard/manage/placements", label: "حالات التدريب", description: "المتدربون الحاليون وتقاريرهم", icon: GraduationCap, permission: "SYSTEM" },
         { href: "/dashboard/manage/tickets", label: "تذاكر الدعم", description: "مشكلات واستفسارات المستخدمين والرد عليها", icon: LifeBuoy, permission: "SUPPORT" },
@@ -121,7 +122,7 @@ function Sidebar({ user, onNavigate }: { user: User; onNavigate?: () => void }) 
     return () => window.removeEventListener(COUNTS_CHANGED, refresh);
   }, [reloadStats, reloadTickets, reloadCompany]);
   const counts: Record<string, number | undefined> = {
-    "/dashboard/manage/companies": stats.data?.pendingCompanies,
+    "/dashboard/manage/requests": stats.data?.pendingCompanies,
     "/dashboard/manage/tickets": stats.data?.openTickets,
     "/dashboard/manage/placements": stats.data?.pendingPlacements,
     "/dashboard/support": tickets.data?.filter((t) => t.unreadByUser).length,
@@ -171,7 +172,7 @@ function Sidebar({ user, onNavigate }: { user: User; onNavigate?: () => void }) 
           <span className="grid size-9 shrink-0 place-items-center rounded-full bg-blue-400/20 text-sm font-bold text-blue-100">{user.name.trim().charAt(0)}</span>
           <div className="min-w-0">
             <p className="truncate text-sm font-semibold">{user.name}</p>
-            <p className="truncate text-xs text-blue-200/60">{roleLabels[user.role]}</p>
+            <p className="truncate text-xs text-blue-200/60">{user.role === "ADMIN" && user.adminPermissions?.length ? user.adminPermissions.map((p) => ADMIN_PERMISSIONS[p].label).join("، ") : roleLabels[user.role]}</p>
           </div>
         </div>
         <button

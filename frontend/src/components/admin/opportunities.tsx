@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Plus } from "lucide-react";
-import { api, type ApplicationStatus } from "@/lib/api";
+import { WORK_MODES, api, type ApplicationStatus, type WorkMode } from "@/lib/api";
 import { useData } from "@/lib/use-data";
 import { Alert, Button, Card, Empty, Field, Select, StatusBadge, formValues, formatDate, useAction } from "../ui";
 import { confirmDelete, type AdminCompany, type AdminOpportunity } from "./types";
@@ -22,7 +22,19 @@ function NewOpportunityForm({ onCreated }: { onCreated: () => void }) {
     e.preventDefault();
     const form = e.currentTarget;
     const v = formValues(form);
-    const body = { ...v, companyId: Number(v.companyId), seats: Number(v.seats), durationWeeks: Number(v.durationWeeks) };
+    const body = {
+      title: v.title.trim(),
+      description: v.description.trim(),
+      requirements: v.requirements.trim() || null,
+      major: v.major.trim(),
+      city: v.city.trim(),
+      workMode: v.workMode,
+      paid: v.paid === "on",
+      companyId: Number(v.companyId),
+      seats: Number(v.seats),
+      durationWeeks: Number(v.durationWeeks),
+      deadline: v.deadline,
+    };
     if (await action.run(() => api("/admin/opportunities", { method: "POST", body }))) {
       form.reset();
       onCreated();
@@ -35,9 +47,14 @@ function NewOpportunityForm({ onCreated }: { onCreated: () => void }) {
         {companies.data?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
       </Select>
       <Field label="عنوان الفرصة" name="title" required minLength={3} />
-      <div className="sm:col-span-2"><Field label="الوصف" name="description" textarea required minLength={10} /></div>
-      <Field label="التخصص المطلوب" name="major" required />
-      <Field label="المدينة" name="city" required />
+      <div className="sm:col-span-2"><Field label="الوصف" name="description" textarea required minLength={10} maxLength={5000} /></div>
+      <div className="sm:col-span-2"><Field label="المتطلبات (اختياري)" name="requirements" textarea rows={2} maxLength={3000} /></div>
+      <Field label="التخصص المطلوب" name="major" required maxLength={200} />
+      <Field label="المدينة" name="city" required maxLength={100} />
+      <Select label="طبيعة العمل" name="workMode" defaultValue="ONSITE">
+        {(Object.keys(WORK_MODES) as WorkMode[]).map((m) => <option key={m} value={m}>{WORK_MODES[m]}</option>)}
+      </Select>
+      <label className="flex items-center gap-2 self-end pb-3 text-sm"><input type="checkbox" name="paid" className="size-4 accent-brand" />تُصرف مكافأة تدريب</label>
       <Field label="عدد المقاعد" name="seats" type="number" min={1} max={500} required />
       <Field label="مدة التدريب (أسابيع)" name="durationWeeks" type="number" min={4} max={52} required defaultValue={24} />
       <Field label="آخر موعد للتقديم" name="deadline" type="date" required />
