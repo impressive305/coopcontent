@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { CalendarCheck, ExternalLink, Globe, Mail, MapPin, Phone, Search, Send } from "lucide-react";
-import { api, type Application, type DirectoryCompany, type Opportunity, type Placement } from "@/lib/api";
+import { api, isLivePlacement, type Application, type DirectoryCompany, type Opportunity, type Placement } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { useData } from "@/lib/use-data";
 import { AccreditedBadge, CompanyLogo } from "../company-logo";
@@ -174,7 +174,7 @@ export function OpportunitiesBrowser() {
     (!city || c.city === city) &&
     (!major || c.majors.includes(major)) &&
     (!accreditedOnly || c.accredited));
-  const canApply = !placements.data?.some((p) => p.status === "ACTIVE");
+  const canApply = !placements.data?.some(isLivePlacement);
 
   return (
     <>

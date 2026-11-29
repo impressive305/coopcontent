@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { ArrowLeft, Briefcase, CalendarCheck, Check, ClipboardList, Flag, Lightbulb } from "lucide-react";
+import { ArrowLeft, BadgeCheck, Briefcase, CalendarCheck, Check, ClipboardList, FileText, Flag, Hourglass, Lightbulb, Mail, MousePointerClick, XCircle } from "lucide-react";
 import {
-  REFLECTION_MAX, REFLECTION_MIN, api, currentWeekNo, placementTitle, planProgress, weeksAwaitingReflection,
+  REFLECTION_MAX, REFLECTION_MIN, api, currentPlacement, currentWeekNo, isLivePlacement, letterUrl, placementTitle, planProgress, weeksAwaitingReflection,
   type Application, type Placement, type Report, type TrainingPlan,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { useData } from "@/lib/use-data";
+import { PlacementClaim } from "./placement-claim";
 import { TaskItem } from "./plan-shared";
 import { Alert, Button, Card, StatusBadge, cx, formatDate, inputClass, useAction } from "../ui";
 
@@ -25,7 +26,8 @@ function Stat({ icon: Icon, label, value, hint }: { icon: typeof Briefcase; labe
   );
 }
 
-type Step = { done: boolean; title: string; text: string; href: string; cta: string };
+// A step links to a page, or runs an action on this one.
+type Step = { done: boolean; title: string; text: string; href?: string; onClick?: () => void; cta: string };
 
 // The co-op journey in order; the first unfinished step is the student's next move.
 function NextSteps({ steps }: { steps: Step[] }) {
@@ -46,11 +48,15 @@ function NextSteps({ steps }: { steps: Step[] }) {
               <span className={cx("block text-sm font-semibold", s.done && "text-subtle line-through decoration-1")}>{s.title}</span>
               {i === next && <span className="mt-0.5 block text-xs leading-5 text-subtle">{s.text}</span>}
             </span>
-            {i === next && (
-              <Link href={s.href} className="flex shrink-0 items-center gap-1 rounded-lg bg-brand px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-dark">
+            {i === next && (s.onClick ? (
+              <button type="button" onClick={s.onClick} className="flex shrink-0 items-center gap-1 rounded-lg bg-brand px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-dark">
+                {s.cta}<ArrowLeft className="size-3.5" />
+              </button>
+            ) : (
+              <Link href={s.href!} className="flex shrink-0 items-center gap-1 rounded-lg bg-brand px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-dark">
                 {s.cta}<ArrowLeft className="size-3.5" />
               </Link>
-            )}
+            ))}
           </li>
         ))}
       </ol>
@@ -122,12 +128,106 @@ function ThisWeek({ plan, onChange }: { plan: TrainingPlan; onChange: () => void
   );
 }
 
+// How a placement gets into the platform, by the way the student applied.
+function HowTrainingIsRecorded({ onClaim }: { onClaim: () => void }) {
+  const paths = [
+    {
+      icon: MousePointerClick,
+      title: "قدّمت عبر المنصة",
+      steps: ["تقدّم على فرصة من صفحة الفرص التدريبية", "تراجع الجهة طلبك وتقبله من لوحتها", "يُسجَّل تدريبك تلقائياً ويظهر هنا"],
+      footer: <Link href="/dashboard/applications" className="inline-flex items-center gap-1 text-sm font-medium text-brand hover:underline">تابع طلباتي<ArrowLeft className="size-4" /></Link>,
+      note: "لا تحتاج أي خطوة إضافية.",
+    },
+    {
+      icon: Mail,
+      title: "قدّمت مباشرة للجهة",
+      steps: ["يصلك خطاب أو بريد قبول من الجهة", "سجّل قبولك هنا وارفق الخطاب", "يبدأ تدريبك فوراً، وتتحقق وحدة التدريب من الخطاب"],
+      footer: <Button onClick={onClaim}><BadgeCheck className="size-4" />سجّل قبولك الآن</Button>,
+      note: "عبر موقع الجهة أو بريدها أو أي منصة توظيف.",
+    },
+  ];
+  return (
+    <Card title="كيف يُسجَّل تدريبك في المنصة؟" description="بعد قبولك يُسجَّل تدريبك هنا لتبدأ خطتك وتقاريرك. الطريقة تعتمد على المكان الذي قدّمت منه:">
+      <div className="grid gap-4 md:grid-cols-2">
+        {paths.map(({ icon: Icon, title, steps, footer, note }) => (
+          <div key={title} className="flex flex-col rounded-2xl border border-line p-5">
+            <p className="mb-4 flex items-center gap-3 font-semibold">
+              <span className="grid size-10 place-items-center rounded-xl bg-brand-soft text-brand"><Icon className="size-5" /></span>{title}
+            </p>
+            <ol className="mb-5 flex-1 space-y-3">
+              {steps.map((step, i) => (
+                <li key={step} className="flex items-start gap-3 text-sm leading-6">
+                  <span className="grid size-6 shrink-0 place-items-center rounded-full bg-muted text-xs font-bold text-subtle">{i + 1}</span>{step}
+                </li>
+              ))}
+            </ol>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+              {footer}
+              <span className="text-xs text-subtle">{note}</span>
+            </div>
+          </div>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
+const VERIFICATION_NOTE: Record<Placement["verification"], string | null> = {
+  PENDING: "تدريبك مفعّل وتستطيع العمل عليه الآن. تتحقق وحدة التدريب من خطاب القبول، ثم يظهر تدريبك للجهة.",
+  VERIFIED: null,
+  REJECTED: null,
+};
+
+function MyTraining({ placement, onEdit }: { placement: Placement | undefined; onEdit: () => void }) {
+  if (!placement) {
+    return (
+      <Card title="تدريبي">
+        <p className="text-sm leading-6 text-subtle">لم يُسجَّل لك تدريب بعد. بعد قبولك في جهة، يظهر تدريبك هنا وتبدأ برفع التقارير.</p>
+      </Card>
+    );
+  }
+  const rejected = placement.verification === "REJECTED";
+  return (
+    <Card title="تدريبي" className={cx(rejected && "border-red-200 dark:border-red-500/30")}>
+      <dl className="space-y-3 text-sm">
+        <div><dt className="text-xs text-subtle">التدريب</dt><dd className="font-medium">{placementTitle(placement)}</dd></div>
+        <div><dt className="text-xs text-subtle">الجهة</dt><dd>{placement.company.name}</dd></div>
+        <div><dt className="text-xs text-subtle">المدة</dt><dd>{formatDate(placement.startDate)} إلى {formatDate(placement.endDate)}</dd></div>
+        <div className="flex items-center justify-between"><dt className="text-xs text-subtle">الحالة</dt><dd><StatusBadge status={placement.status} /></dd></div>
+        {placement.source === "STUDENT" && (
+          <div className="flex items-center justify-between"><dt className="text-xs text-subtle">التحقق</dt><dd><StatusBadge status={`PLACEMENT_${placement.verification}`} /></dd></div>
+        )}
+      </dl>
+      {VERIFICATION_NOTE[placement.verification] && placement.source === "STUDENT" && (
+        <p className="mt-4 flex gap-2 rounded-xl bg-amber-50 p-3 text-xs leading-5 text-amber-900 dark:bg-amber-500/10 dark:text-amber-100">
+          <Hourglass className="size-4 shrink-0" />{VERIFICATION_NOTE[placement.verification]}
+        </p>
+      )}
+      {rejected && (
+        <div className="mt-4 space-y-3 rounded-xl bg-red-50 p-3 text-sm leading-6 text-red-900 dark:bg-red-500/10 dark:text-red-100">
+          <p className="flex gap-2"><XCircle className="mt-0.5 size-4 shrink-0" /><span><b>لم تعتمد وحدة التدريب تدريبك.</b> {placement.reviewNote}</span></p>
+          <p className="text-xs">رفع التقارير متوقف حتى تعدّل البيانات وتعيد إرسالها.</p>
+          <Button onClick={onEdit}>تعديل وإعادة الإرسال</Button>
+        </div>
+      )}
+      {placement.letter && (
+        <a href={letterUrl(placement.id)} target="_blank" rel="noopener noreferrer" className="mt-4 inline-flex items-center gap-1.5 text-sm text-brand hover:underline">
+          <FileText className="size-4" />خطاب القبول
+        </a>
+      )}
+    </Card>
+  );
+}
+
 export function StudentOverview() {
   const { user } = useAuth();
   const placements = useData<Placement[]>("/placements");
   const applications = useData<Application[]>("/applications/mine");
   const planData = useData<TrainingPlan | null>("/plans/current");
-  const placement = placements.data?.find((p) => p.status === "ACTIVE") ?? placements.data?.[0];
+  const placement = currentPlacement(placements.data);
+  const live = !!placement && isLivePlacement(placement);
+  // "new" opens the form for a new report; "edit" corrects the one the training unit sent back.
+  const [claim, setClaim] = useState<"new" | "edit" | null>(null);
   const reports = useData<Report[]>(placement ? `/placements/${placement.id}/reports` : null);
   const plan = planData.data;
   const student = user?.student;
@@ -138,9 +238,9 @@ export function StudentOverview() {
 
   const steps: Step[] = [
     { done: !!student?.skills.length, title: "أكمل ملفك الشخصي", text: "أضف مهاراتك الحالية ليخصّص المساعد خطتك ويتجنب ما تتقنه.", href: "/dashboard/profile", cta: "الملف الشخصي" },
-    { done: !!placement || !!applications.data?.length, title: "اختر جهة التدريب وقدّم عليها", text: "تصفّح الجهات التي تفتح التدريب التعاوني وقدّم من صفحاتها الرسمية.", href: "/dashboard/opportunities", cta: "تصفّح الجهات" },
+    { done: !!placement || !!applications.data?.length, title: "اختر جهة التدريب وقدّم عليها", text: "تصفّح الجهات التي تفتح التدريب التعاوني، وقدّم عبر المنصة أو من صفحاتها الرسمية.", href: "/dashboard/opportunities", cta: "تصفّح الجهات" },
     { done: !!plan, title: "ابنِ خطة تدريبك", text: "حدّد تخصصك والمجال الذي تريده، وابنِ خطتك بنفسك أو بمساعدة الذكاء الاصطناعي.", href: "/dashboard/plan", cta: "ابدأ الخطة" },
-    { done: !!placement, title: "سجّل تدريبك في المنصة", text: "بعد قبولك، يُسجَّل تدريبك تلقائياً إن قُبلت عبر المنصة، أو تسجّله وحدة التدريب إن قُبلت مباشرة من الجهة.", href: "/dashboard/applications", cta: "طلباتي" },
+    { done: live, title: "سجّل تدريبك في المنصة", text: "قُبلت عبر المنصة؟ يُسجَّل تلقائياً. قُبلت مباشرة من الجهة؟ سجّل قبولك وارفق الخطاب ليبدأ تدريبك فوراً.", onClick: () => setClaim(placement?.verification === "REJECTED" ? "edit" : "new"), cta: placement?.verification === "REJECTED" ? "تعديل البيانات" : "سجّل قبولك" },
     { done: !!reports.data?.length, title: "ارفع تقريرك الأسبوعي الأول", text: "اقرأ دليل كتابة التقارير ثم ارفع تقرير أسبوعك الأول.", href: "/dashboard/reports", cta: "التقارير" },
   ];
 
@@ -170,10 +270,17 @@ export function StudentOverview() {
       {returned > 0 && <Alert tone="amber">لديك {returned} تقارير أُعيدت للتعديل. <Link href="/dashboard/reports" className="font-medium underline">راجعها الآن</Link></Alert>}
 
       <div className="grid gap-4 sm:grid-cols-3">
-        <Stat icon={Briefcase} label="حالة التدريب" value={placement ? (placement.status === "ACTIVE" ? "قيد التدريب" : "مكتمل") : "لم يبدأ"} hint={placement?.company.name ?? "لم يُسجَّل تدريب بعد"} />
+        <Stat
+          icon={Briefcase}
+          label="حالة التدريب"
+          value={!placement ? "لم يبدأ" : placement.verification === "REJECTED" ? "بحاجة لتعديل" : placement.status === "ACTIVE" ? "قيد التدريب" : "مكتمل"}
+          hint={placement ? `${placement.company.name}${placement.verification === "PENDING" ? " · بانتظار التحقق" : ""}` : "لم يُسجَّل تدريب بعد"}
+        />
         <Stat icon={CalendarCheck} label="الأسبوع الحالي" value={plan && weekNo ? `${weekNo} / ${plan.durationWeeks}` : "—"} hint={plan ? plan.content.weeks[weekNo! - 1].theme : "أنشئ خطتك أولاً"} />
         <Stat icon={ClipboardList} label="إنجاز الخطة" value={progress ? `${progress.percent}%` : "—"} hint={progress ? `${progress.done} من ${progress.total} مهمة` : undefined} />
       </div>
+
+      {!live && <HowTrainingIsRecorded onClaim={() => setClaim(placement?.verification === "REJECTED" ? "edit" : "new")} />}
 
       <div className="grid gap-6 lg:grid-cols-[1fr_22rem]">
         <div className="space-y-6">
@@ -182,18 +289,7 @@ export function StudentOverview() {
           <NextSteps steps={steps} />
         </div>
         <div className="space-y-6">
-          <Card title="تدريبي">
-            {placement ? (
-              <dl className="space-y-3 text-sm">
-                <div><dt className="text-xs text-subtle">التدريب</dt><dd className="font-medium">{placementTitle(placement)}</dd></div>
-                <div><dt className="text-xs text-subtle">الجهة</dt><dd>{placement.company.name}</dd></div>
-                <div><dt className="text-xs text-subtle">المدة</dt><dd>{formatDate(placement.startDate)} إلى {formatDate(placement.endDate)}</dd></div>
-                <div className="flex items-center justify-between"><dt className="text-xs text-subtle">الحالة</dt><dd><StatusBadge status={placement.status} /></dd></div>
-              </dl>
-            ) : (
-              <p className="text-sm leading-6 text-subtle">لم يُسجَّل لك تدريب بعد. بعد قبولك في جهة، يظهر تدريبك هنا وتبدأ برفع التقارير.</p>
-            )}
-          </Card>
+          <MyTraining placement={placement} onEdit={() => setClaim("edit")} />
           <Link href="/dashboard/reports" className="block rounded-2xl border border-amber-200 bg-amber-50 p-5 transition hover:border-amber-300 dark:border-amber-500/20 dark:bg-amber-500/10">
             <p className="flex items-center gap-2 text-sm font-semibold text-amber-900 dark:text-amber-200"><Lightbulb className="size-4" />نصيحة</p>
             <p className="mt-2 text-sm leading-6 text-amber-900/80 dark:text-amber-100/80">دوّن ما أنجزته في نهاية كل يوم في سطرين. عند كتابة التقرير الأسبوعي ستجد كل شيء جاهزاً.</p>
@@ -213,6 +309,14 @@ export function StudentOverview() {
           )}
         </div>
       </div>
+
+      {claim && (
+        <PlacementClaim
+          existing={claim === "edit" ? placement : undefined}
+          onClose={() => setClaim(null)}
+          onDone={() => { setClaim(null); placements.reload(); }}
+        />
+      )}
     </>
   );
 }

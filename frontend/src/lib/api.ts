@@ -46,6 +46,21 @@ const ERROR_MESSAGES: Record<string, string> = {
   "Ticket not found": "التذكرة غير موجودة.",
   "Ticket has reached its message limit": "وصلت التذكرة إلى الحد الأقصى من الرسائل. افتح تذكرة جديدة.",
   "Too many requests": "طلبات كثيرة خلال وقت قصير، حاول بعد قليل.",
+  "Student already has an active placement": "لديك تدريب قائم بالفعل في المنصة.",
+  "Choose a listed company, or enter the name and city of one that is not listed": "اختر الجهة من القائمة، أو اكتب اسم الجهة ومدينتها إن لم تكن موجودة.",
+  "Company not found": "الجهة غير موجودة في الدليل. اكتب اسمها ومدينتها لنضيفها.",
+  "End date must be after the start date": "تاريخ الانتهاء يجب أن يكون بعد تاريخ البدء.",
+  "Training cannot be longer than a year": "مدة التدريب لا يمكن أن تتجاوز سنة.",
+  "Start date must be within a year of today": "تاريخ البدء يجب أن يكون خلال سنة من اليوم.",
+  "Letter must be a PDF or an image": "الخطاب يجب أن يكون ملف PDF أو صورة (PNG أو JPEG أو WebP).",
+  "Letter must be 2 MB or smaller": "حجم الخطاب يجب ألا يتجاوز 2 ميجابايت.",
+  "Letter must be base64 encoded": "تعذّر قراءة ملف الخطاب، جرّب ملفاً آخر.",
+  "Request body is too large": "حجم الملف المرفوع كبير جداً.",
+  "Malformed request body": "تعذّر قراءة البيانات المرسلة.",
+  "Placement is already verified": "تحققت وحدة التدريب من تدريبك، ولا يمكن تعديله الآن. تواصل معها عبر الدعم الفني.",
+  "Placement was not verified": "لم تعتمد وحدة التدريب تدريبك. عدّل بياناته وأعد إرساله أولاً.",
+  "Placement is not active": "هذا التدريب غير نشط.",
+  "A reason is required to reject": "اكتب سبب الرفض ليطّلع عليه الطالب.",
 };
 
 export async function api<T = unknown>(path: string, options: { method?: string; body?: unknown } = {}): Promise<T> {
@@ -146,14 +161,32 @@ export type Placement = {
   startDate: string;
   endDate: string;
   status: "ACTIVE" | "COMPLETED";
+  // PLATFORM: accepted on the platform. ADMIN: recorded by the training unit. STUDENT: reported by the student.
+  source: "PLATFORM" | "ADMIN" | "STUDENT";
+  verification: PlacementVerification;
+  verifiedAt: string | null;
+  // Why the training unit turned down a student's report.
+  reviewNote: string | null;
+  createdAt: string;
+  letter: { mimeType: string; size: number; uploadedAt: string } | null;
   student: { major: string; university: string; user: { name: string; email: string } };
-  company: { name: string; city: string };
+  company: { id: number; name: string; city: string; verified: boolean };
   supervisor: { id: number; name: string } | null;
   // Null when the admin recorded a placement the student arranged directly.
   application: { opportunity: { title: string } } | null;
   title: string | null;
   _count: { reports: number };
 };
+
+export type PlacementVerification = "PENDING" | "VERIFIED" | "REJECTED";
+
+// Running and not turned down: the student can work and write reports.
+export const isLivePlacement = (p: Pick<Placement, "status" | "verification">) => p.status === "ACTIVE" && p.verification !== "REJECTED";
+// The student's current placement: a live one first, then the latest.
+export const currentPlacement = <T extends Pick<Placement, "status" | "verification">>(list: T[] | null | undefined) =>
+  list?.find(isLivePlacement) ?? list?.find((p) => p.status === "ACTIVE") ?? list?.[0];
+// Opened in a new tab; the session cookie authorises it (student or admin only).
+export const letterUrl = (placementId: number) => `${API_URL}/placements/${placementId}/letter`;
 
 export const placementTitle = (p: Pick<Placement, "title" | "application">) =>
   p.title ?? p.application?.opportunity.title ?? "تدريب تعاوني";
