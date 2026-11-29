@@ -1,15 +1,65 @@
 "use client";
 
 import { useState } from "react";
-import { Plus } from "lucide-react";
-import { api, placementTitle } from "@/lib/api";
-import { useData } from "@/lib/use-data";
+import { FileText, Plus, ShieldCheck } from "lucide-react";
+import { api, letterUrl, placementTitle } from "@/lib/api";
+import { notifyCountsChanged, useData } from "@/lib/use-data";
 import { SUPERVISOR_ROLE_ENABLED } from "@/lib/features";
 import { ReportsList } from "../reports";
-import { Alert, Button, Card, Empty, Field, Select, formValues, formatDate, useAction } from "../ui";
+import { Alert, Button, Card, Empty, Field, Select, StatusBadge, formValues, formatDate, inputClass, useAction } from "../ui";
 import { confirmDelete, type AdminCompany, type AdminPlacement, type AdminUser } from "./types";
 
 type Supervisor = { id: number; name: string; _count: { supervisedUnits: number } };
+
+const SOURCE_TEXT: Record<AdminPlacement["source"], string> = { PLATFORM: "عبر المنصة", ADMIN: "سجّله المسؤول", STUDENT: "سجّله الطالب" };
+
+// One student-reported placement waiting for the training unit to check the letter.
+function VerificationItem({ p, onDone }: { p: AdminPlacement; onDone: () => void }) {
+  const [rejecting, setRejecting] = useState(false);
+  const [note, setNote] = useState("");
+  const action = useAction();
+  const decide = (status: "VERIFIED" | "REJECTED") =>
+    action.run(() => api(`/admin/placements/${p.id}/verification`, { method: "PATCH", body: { status, note: status === "REJECTED" ? note.trim() : undefined } }))
+      .then((ok) => ok && onDone());
+
+  return (
+    <li className="space-y-3 py-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 space-y-1">
+          <p className="font-semibold">{p.student.user.name} <span className="font-normal text-subtle">· {placementTitle(p)}</span></p>
+          <p className="flex flex-wrap items-center gap-2 text-sm">
+            {p.company.name}{p.company.city && <span className="text-subtle">· {p.company.city}</span>}
+            {p.company.verified === false && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-500/20 dark:text-amber-200">جهة جديدة أضافها الطالب</span>}
+          </p>
+          <p className="text-xs text-subtle">{formatDate(p.startDate)} إلى {formatDate(p.endDate)} · أُرسل {formatDate(p.createdAt)} · {p._count.reports} تقارير مرفوعة</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {p.letter ? (
+            <a href={letterUrl(p.id)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-xl border border-line px-3 py-2 text-sm hover:border-brand">
+              <FileText className="size-4" />خطاب القبول
+            </a>
+          ) : <span className="text-xs text-red-600">بلا خطاب</span>}
+          <Button disabled={action.busy} onClick={() => decide("VERIFIED")}><ShieldCheck className="size-4" />تأكيد التدريب</Button>
+          <Button variant="danger" disabled={action.busy} onClick={() => setRejecting(!rejecting)}>رفض</Button>
+        </div>
+      </div>
+      {p.company.verified === false && (
+        <p className="text-xs leading-5 text-subtle">الجهة ليست في الدليل بعد: تجدها في «جهات التدريب» ضمن الطلبات المفتوحة، لتستكمل بياناتها وتقرر إظهارها للطلاب.</p>
+      )}
+      {rejecting && (
+        <div className="space-y-2 rounded-xl border border-red-200 p-3 dark:border-red-500/30">
+          <label className="block text-sm">
+            <span className="mb-1.5 block font-medium">سبب الرفض</span>
+            <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3} maxLength={1000} className={inputClass} placeholder="مثال: الخطاب غير موقّع، أو تاريخ البداية لا يطابق الخطاب." />
+          </label>
+          <p className="text-xs text-subtle">يظهر السبب للطالب، ويتوقف رفع تقاريره حتى يعدّل البيانات ويعيد الإرسال.</p>
+          <Button variant="danger" disabled={action.busy || note.trim().length < 5} onClick={() => decide("REJECTED")}>تأكيد الرفض</Button>
+        </div>
+      )}
+      <Alert>{action.error}</Alert>
+    </li>
+  );
+}
 
 const smallSelect = "rounded-lg border border-black/15 bg-transparent px-2 py-1 dark:border-white/20";
 
@@ -68,18 +118,28 @@ export function AdminPlacements() {
   const [adding, setAdding] = useState(false);
   const [open, setOpen] = useState<number | null>(null);
   const action = useAction();
-  const reload = () => { placements.reload(); supervisors.reload(); };
+  const reload = () => { placements.reload(); supervisors.reload(); notifyCountsChanged(); };
+  // Oldest first, so nobody waits longest.
+  const pending = (placements.data ?? []).filter((p) => p.verification === "PENDING").sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const patch = (id: number, body: object) => action.run(() => api(`/admin/placements/${id}`, { method: "PATCH", body })).then((ok) => ok && reload());
   const remove = (p: AdminPlacement) =>
     confirmDelete(`تدريب ${p.student.user.name} وتقاريره`) && action.run(() => api(`/admin/placements/${p.id}`, { method: "DELETE" })).then((ok) => ok && reload());
 
   return (
     <>
+      {pending.length > 0 && (
+        <Card
+          title={<span className="flex items-center gap-2"><ShieldCheck className="size-5 text-brand" />تدريب بانتظار التحقق ({pending.length})</span>}
+          description="طلاب سجّلوا قبولهم بأنفسهم. تدريبهم يعمل الآن، ولا تراه الجهة حتى تتحقق من خطاب القبول وتؤكده."
+        >
+          <ul className="divide-y divide-line">{pending.map((p) => <VerificationItem key={p.id} p={p} onDone={reload} />)}</ul>
+        </Card>
+      )}
       <Card
         title="حالات التدريب"
         actions={<Button onClick={() => setAdding(!adding)} className="flex items-center gap-2"><Plus className="size-4" />{adding ? "إغلاق" : "تسجيل تدريب لطالب"}</Button>}
       >
-        <p className="mb-4 text-sm text-gray-500">تُنشأ حالة التدريب تلقائياً عند قبول الجهة لطلب عبر المنصة. وإذا قُبل الطالب بالتواصل المباشر مع الجهة، سجّل تدريبه هنا ليرفع تقاريره. تراجع وحدة التدريب التقارير وتعتمدها من زر «التقارير».</p>
+        <p className="mb-4 text-sm text-gray-500">تُنشأ حالة التدريب تلقائياً عند قبول الجهة لطلب عبر المنصة، أو عندما يسجّل الطالب قبوله بنفسه مع خطاب القبول (ويظهر في قائمة التحقق أعلاه). ويمكنك تسجيل تدريب لطالب يدوياً من هنا. تراجع وحدة التدريب التقارير وتعتمدها من زر «التقارير».</p>
         {adding && <div className="mb-5 rounded-xl border border-black/10 p-4 dark:border-white/10"><RecordPlacementForm supervisors={supervisors.data ?? []} onCreated={() => { setAdding(false); reload(); }} /></div>}
         <Alert>{placements.error || action.error}</Alert>
         {placements.data?.length === 0 && <Empty>لا توجد حالات تدريب بعد.</Empty>}
@@ -102,7 +162,8 @@ export function AdminPlacements() {
                     <td className="py-2.5 font-medium">{p.student.user.name}</td>
                     <td>
                       {placementTitle(p)}
-                      <span className="block text-xs text-gray-500">{p.company.name} · {p.application ? "عبر المنصة" : "سجّله المسؤول"} · {p._count.reports} تقارير</span>
+                      <span className="block text-xs text-gray-500">{p.company.name} · {SOURCE_TEXT[p.source]} · {p._count.reports} تقارير</span>
+                      {p.verification !== "VERIFIED" && <span className="mt-1 inline-block"><StatusBadge status={`PLACEMENT_${p.verification}`} /></span>}
                     </td>
                     <td className="whitespace-nowrap text-xs">{formatDate(p.startDate)}<br />{formatDate(p.endDate)}</td>
                     <td>

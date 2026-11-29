@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import type { Role, User } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { useData } from "@/lib/use-data";
+import { COUNTS_CHANGED, useData } from "@/lib/use-data";
 import { ThemeToggle } from "../theme-toggle";
 import { cx } from "../ui";
 
@@ -70,18 +70,19 @@ function Sidebar({ user, onNavigate }: { user: User; onNavigate?: () => void }) 
   // The admin sees how many company sign-up requests and support tickets are waiting;
   // everyone else sees how many of their tickets have an update from the team.
   const isAdmin = user.role === "ADMIN";
-  const stats = useData<{ pendingCompanies: number; openTickets: number }>(isAdmin ? "/admin/stats" : null);
+  const stats = useData<{ pendingCompanies: number; openTickets: number; pendingPlacements: number }>(isAdmin ? "/admin/stats" : null);
   const tickets = useData<{ unreadByUser: boolean }[]>(isAdmin ? null : "/tickets");
   const { reload: reloadStats } = stats;
   const { reload: reloadTickets } = tickets;
   useEffect(() => {
     const refresh = () => { reloadStats(); reloadTickets(); };
-    window.addEventListener("coop:tickets", refresh);
-    return () => window.removeEventListener("coop:tickets", refresh);
+    window.addEventListener(COUNTS_CHANGED, refresh);
+    return () => window.removeEventListener(COUNTS_CHANGED, refresh);
   }, [reloadStats, reloadTickets]);
   const counts: Record<string, number | undefined> = {
     "/dashboard/manage/companies": stats.data?.pendingCompanies,
     "/dashboard/manage/tickets": stats.data?.openTickets,
+    "/dashboard/manage/placements": stats.data?.pendingPlacements,
     "/dashboard/support": tickets.data?.filter((t) => t.unreadByUser).length,
   };
 

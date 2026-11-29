@@ -1,4 +1,4 @@
-import type { ApplicationStatus, CompanyProfile, CompanyReview, Degree, Role, TrainingPlan } from "@/lib/api";
+import type { ApplicationStatus, CompanyProfile, CompanyReview, Degree, Placement, Role, TrainingPlan } from "@/lib/api";
 
 // Shapes returned by the /admin endpoints (only the fields the UI uses).
 export type AdminUser = {
@@ -18,7 +18,13 @@ export type AdminPlacement = {
   startDate: string;
   endDate: string;
   status: "ACTIVE" | "COMPLETED";
-  company: { id: number; name: string };
+  source: Placement["source"];
+  verification: Placement["verification"];
+  reviewNote: string | null;
+  createdAt: string;
+  letter: Placement["letter"];
+  // `verified` is false for a company a student added that the unit has not reviewed yet.
+  company: { id: number; name: string; city?: string; verified?: boolean };
   supervisor: { id: number; name: string } | null;
   student: { id: number; user: { id: number; name: string } };
   application: { opportunity: { title: string } } | null;

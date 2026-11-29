@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ArrowLeft, Check, Inbox, LifeBuoy, Lightbulb, Plus, Send } from "lucide-react";
 import { api, type Role, type Ticket, type TicketCategory, type TicketStatus, type TicketSummary } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { useData } from "@/lib/use-data";
+import { COUNTS_CHANGED, useData } from "@/lib/use-data";
 import { Alert, Button, Card, Drawer, Empty, Field, StatusBadge, cx, formatDate, inputClass, useAction } from "../ui";
 import { CATEGORIES, USER_STATUS_HINT, USER_STEPS, categoriesFor, timeAgo, tipsFor, userBadge } from "./meta";
 import { TicketThread } from "./thread";
@@ -14,8 +14,8 @@ import { TicketThread } from "./thread";
 const MAX_OPEN = 5;
 const ACTIVE: TicketStatus[] = ["NEW", "IN_PROGRESS", "WAITING_USER"];
 
-// Lets the sidebar badge refresh as soon as a ticket is read or answered.
-export const notifyTicketsChanged = () => window.dispatchEvent(new Event("coop:tickets"));
+// Lets the sidebar badges refresh as soon as a ticket is read or answered.
+export const notifyTicketsChanged = () => window.dispatchEvent(new Event(COUNTS_CHANGED));
 
 // ---------- Opening a ticket ----------
 

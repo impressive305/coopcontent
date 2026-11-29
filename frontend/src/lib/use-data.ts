@@ -44,3 +44,7 @@ export function useData<T>(path: string | null) {
 
   return { data, error, loading, reload };
 }
+
+// Fired after an action that changes a sidebar count (tickets, verifications) so the badges refresh.
+export const COUNTS_CHANGED = "coop:counts";
+export const notifyCountsChanged = () => window.dispatchEvent(new Event(COUNTS_CHANGED));

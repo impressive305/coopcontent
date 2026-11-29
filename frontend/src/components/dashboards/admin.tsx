@@ -16,6 +16,7 @@ type Stats = {
   openOpportunities: number;
   applications: Partial<Record<"PENDING" | "ACCEPTED" | "REJECTED" | "WITHDRAWN", number>>;
   activePlacements: number;
+  pendingPlacements: number;
   pendingReports: number;
   activePlans: number;
   openTickets: number;
@@ -30,6 +31,7 @@ function StatTiles({ stats }: { stats: Stats }) {
     ["فرص مفتوحة", stats.openOpportunities, "/dashboard/manage/opportunities"],
     ["طلبات قيد المراجعة", stats.applications.PENDING ?? 0, "/dashboard/manage/opportunities"],
     ["متدربون حالياً", stats.activePlacements, "/dashboard/manage/placements"],
+    ["تدريب بانتظار التحقق", stats.pendingPlacements, "/dashboard/manage/placements"],
     ["تقارير بانتظار المراجعة", stats.pendingReports, "/dashboard/manage/placements"],
     ["تذاكر دعم تحتاج إجراء", stats.openTickets, "/dashboard/manage/tickets"],
     ["خطط تدريب نشطة", stats.activePlans, "/dashboard/manage/users"],
