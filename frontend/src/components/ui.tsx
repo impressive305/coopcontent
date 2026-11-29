@@ -84,9 +84,18 @@ const statusLabels: Record<string, [string, keyof typeof tones]> = {
   REVIEW_CONTACTED: ["تم التواصل", "blue"],
   REVIEW_APPROVED: ["مقبولة", "green"],
   REVIEW_REJECTED: ["مرفوض", "red"],
-  TICKET_OPEN: ["بانتظار الرد", "amber"],
-  TICKET_ANSWERED: ["تم الرد", "blue"],
-  TICKET_CLOSED: ["مغلقة", "gray"],
+  // Support tickets, as the user sees them...
+  TICKET_USER_NEW: ["تم الاستلام", "gray"],
+  TICKET_USER_IN_PROGRESS: ["قيد المعالجة", "blue"],
+  TICKET_USER_WAITING_USER: ["بانتظار ردك", "amber"],
+  TICKET_USER_RESOLVED: ["تم الحل", "green"],
+  TICKET_USER_CLOSED: ["مغلقة", "gray"],
+  // ...and as the support team sees them.
+  TICKET_STAFF_NEW: ["جديدة", "amber"],
+  TICKET_STAFF_IN_PROGRESS: ["قيد المعالجة", "blue"],
+  TICKET_STAFF_WAITING_USER: ["بانتظار المستخدم", "gray"],
+  TICKET_STAFF_RESOLVED: ["تم الحل", "green"],
+  TICKET_STAFF_CLOSED: ["مغلقة", "gray"],
 };
 
 export function StatusBadge({ status }: { status: string }) {

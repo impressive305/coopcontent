@@ -42,6 +42,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   "Password must not contain your name or email": "كلمة المرور يجب ألا تحتوي على اسمك أو بريدك.",
   "Too many open tickets": "لديك عدة تذاكر مفتوحة. أغلق ما حُلّ منها قبل فتح تذكرة جديدة.",
   "Ticket is closed": "هذه التذكرة مغلقة.",
+  "Nothing to update": "لا يوجد ما يُحدَّث.",
   "Ticket not found": "التذكرة غير موجودة.",
   "Ticket has reached its message limit": "وصلت التذكرة إلى الحد الأقصى من الرسائل. افتح تذكرة جديدة.",
   "Too many requests": "طلبات كثيرة خلال وقت قصير، حاول بعد قليل.",
@@ -262,24 +263,36 @@ export const tasksByKind = (plan: PlanContent) => {
   return counts;
 };
 
-export type TicketCategory = "TECHNICAL" | "GUIDANCE" | "OTHER";
-export type TicketStatus = "OPEN" | "ANSWERED" | "CLOSED";
-export type TicketMessage = { id: number; body: string; fromStaff: boolean; createdAt: string; author?: { id: number; name: string } | null };
+export type TicketCategory = "ACCOUNT" | "PLAN" | "OPPORTUNITIES" | "REPORTS" | "TECHNICAL" | "GUIDANCE" | "OTHER";
+export type TicketStatus = "NEW" | "IN_PROGRESS" | "WAITING_USER" | "RESOLVED" | "CLOSED";
+export type TicketPriority = "NORMAL" | "HIGH";
+// MESSAGE: the conversation. STATUS: the team changed the status. NOTE: internal, admins only.
+export type TicketEntry = {
+  id: number;
+  kind: "MESSAGE" | "STATUS" | "NOTE";
+  status: TicketStatus | null;
+  body: string;
+  fromStaff: boolean;
+  createdAt: string;
+  author?: { id: number; name: string } | null;
+};
 export type TicketSummary = {
   id: number;
   subject: string;
   category: TicketCategory;
   status: TicketStatus;
+  unreadByUser: boolean;
+  lastActivityAt: string;
   createdAt: string;
-  updatedAt: string;
   closedAt: string | null;
   _count: { messages: number };
+  lastMessage: { body: string; fromStaff: boolean; createdAt: string } | null;
   // Present in the admins' views only.
+  priority?: TicketPriority;
+  awaitingStaff?: boolean;
   author?: { id: number; name: string; email: string; role: Role };
 };
-export type Ticket = TicketSummary & { messages: TicketMessage[] };
-
-export const TICKET_CATEGORIES: Record<TicketCategory, string> = { TECHNICAL: "مشكلة تقنية", GUIDANCE: "استفسار أو شرح", OTHER: "أخرى" };
+export type Ticket = Omit<TicketSummary, "_count" | "lastMessage"> & { messages: TicketEntry[] };
 
 // Weeks of a placement that have already started, capped at its length.
 export const placementWeeksElapsed = (p: Pick<Placement, "startDate" | "endDate">) => {

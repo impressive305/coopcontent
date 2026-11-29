@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Briefcase, Building2, CalendarCheck, ClipboardList, FileText, GraduationCap, LayoutDashboard, LifeBuoy, LogOut, Menu, Route, UserRound, Users, X,
   type LucideIcon,
@@ -67,11 +67,22 @@ function Sidebar({ user, onNavigate }: { user: User; onNavigate?: () => void }) 
   const pathname = usePathname();
   const { logout } = useAuth();
   const router = useRouter();
-  // The admin sees how many company sign-up requests and support tickets are waiting.
-  const stats = useData<{ pendingCompanies: number; openTickets: number }>(user.role === "ADMIN" ? "/admin/stats" : null);
+  // The admin sees how many company sign-up requests and support tickets are waiting;
+  // everyone else sees how many of their tickets have an update from the team.
+  const isAdmin = user.role === "ADMIN";
+  const stats = useData<{ pendingCompanies: number; openTickets: number }>(isAdmin ? "/admin/stats" : null);
+  const tickets = useData<{ unreadByUser: boolean }[]>(isAdmin ? null : "/tickets");
+  const { reload: reloadStats } = stats;
+  const { reload: reloadTickets } = tickets;
+  useEffect(() => {
+    const refresh = () => { reloadStats(); reloadTickets(); };
+    window.addEventListener("coop:tickets", refresh);
+    return () => window.removeEventListener("coop:tickets", refresh);
+  }, [reloadStats, reloadTickets]);
   const counts: Record<string, number | undefined> = {
     "/dashboard/manage/companies": stats.data?.pendingCompanies,
     "/dashboard/manage/tickets": stats.data?.openTickets,
+    "/dashboard/support": tickets.data?.filter((t) => t.unreadByUser).length,
   };
 
   return (
@@ -103,7 +114,7 @@ function Sidebar({ user, onNavigate }: { user: User; onNavigate?: () => void }) 
                       <Icon className="size-[18px]" />
                       <span className="flex-1">{label}</span>
                       {badge && <span className="rounded-full bg-blue-400/20 px-2 py-0.5 text-[10px] font-semibold text-blue-100">{badge}</span>}
-                      {!!count && <span aria-label={`${count} بانتظار المراجعة`} className="grid min-w-5 place-items-center rounded-full bg-amber-400 px-1.5 text-[11px] font-bold text-amber-950">{count}</span>}
+                      {!!count && <span aria-label={href === "/dashboard/support" ? `${count} تحديث جديد` : `${count} بانتظار الإجراء`} className="grid min-w-5 place-items-center rounded-full bg-amber-400 px-1.5 text-[11px] font-bold text-amber-950">{count}</span>}
                     </Link>
                   </li>
                 );

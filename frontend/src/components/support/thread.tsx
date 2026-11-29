@@ -1,65 +1,62 @@
 "use client";
 
-import { useState } from "react";
-import { Headset, Send, UserRound } from "lucide-react";
-import { TICKET_CATEGORIES, type Ticket } from "@/lib/api";
-import { Alert, Button, StatusBadge, cx, formatDate, inputClass, useAction } from "../ui";
+import { ArrowLeftRight, Headset, Lock, UserRound } from "lucide-react";
+import type { Ticket, TicketEntry } from "@/lib/api";
+import { cx } from "../ui";
+import { STATUS_LABELS, USER_STATUS_LABELS, dateTime } from "./meta";
 
-export const ticketBadge = (status: Ticket["status"]) => `TICKET_${status}`;
-
-const formatDateTime = (d: string) =>
-  new Date(d).toLocaleString("ar-SA-u-ca-gregory-nu-latn", { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-
-// The conversation of one ticket, and a reply box while it is open.
-// `staffView` is the admins' side: their own messages sit on the other side of the thread.
-export function TicketThread({ ticket, staffView, onReply }: { ticket: Ticket; staffView: boolean; onReply: (body: string) => Promise<unknown> }) {
-  const [body, setBody] = useState("");
-  const action = useAction();
-  const send = () => action.run(() => onReply(body.trim())).then((ok) => ok && setBody(""));
-
+// The conversation of one ticket, oldest first: messages, status changes, and
+// (for the team) internal notes. Everything is rendered as plain text; React
+// escapes it and nothing here is ever treated as HTML.
+export function TicketThread({ ticket, staffView }: { ticket: Ticket; staffView: boolean }) {
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center gap-2 text-sm">
-        <StatusBadge status={ticketBadge(ticket.status)} />
-        <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs">{TICKET_CATEGORIES[ticket.category]}</span>
-        <span className="text-xs text-subtle">فُتحت في {formatDate(ticket.createdAt)} · #{ticket.id}</span>
-      </div>
+    <ol className="space-y-4" aria-label="سجل التذكرة">
+      {ticket.messages.map((m) => <Entry key={m.id} entry={m} ticket={ticket} staffView={staffView} />)}
+    </ol>
+  );
+}
 
-      <ol className="space-y-3">
-        {ticket.messages.map((m) => {
-          const mine = m.fromStaff === staffView;
-          return (
-            <li key={m.id} className={cx("flex gap-3", mine && "flex-row-reverse")}>
-              <span className={cx("grid size-8 shrink-0 place-items-center rounded-full", m.fromStaff ? "bg-brand text-white" : "bg-muted text-subtle")}>
-                {m.fromStaff ? <Headset className="size-4" /> : <UserRound className="size-4" />}
-              </span>
-              <div className={cx("max-w-[85%] rounded-2xl px-4 py-3 text-sm", m.fromStaff ? "bg-brand-soft" : "bg-muted")}>
-                <p className="mb-1 text-xs font-medium text-subtle">
-                  {m.fromStaff ? (staffView && m.author ? `${m.author.name} · فريق الدعم` : "فريق الدعم") : staffView ? ticket.author?.name ?? "المستخدم" : "أنت"}
-                  {" · "}{formatDateTime(m.createdAt)}
-                </p>
-                {/* Plain text only: React escapes it, and nothing here is rendered as HTML. */}
-                <p className="whitespace-pre-line break-words leading-7">{m.body}</p>
-              </div>
-            </li>
-          );
-        })}
-      </ol>
+function Entry({ entry: m, ticket, staffView }: { entry: TicketEntry; ticket: Ticket; staffView: boolean }) {
+  if (m.kind === "STATUS" && m.status) {
+    const label = (staffView ? STATUS_LABELS : USER_STATUS_LABELS)[m.status];
+    return (
+      <li className="flex items-center gap-3 text-xs text-subtle">
+        <span className="h-px flex-1 bg-line" />
+        <span className="flex items-center gap-1.5 rounded-full bg-muted px-3 py-1">
+          <ArrowLeftRight className="size-3.5" />
+          {staffView && m.author ? `${m.author.name} غيّر` : "غيّر فريق الدعم"} الحالة إلى <b className="font-semibold text-foreground">{label}</b>
+          <span>· {dateTime(m.createdAt)}</span>
+        </span>
+        <span className="h-px flex-1 bg-line" />
+      </li>
+    );
+  }
 
-      {ticket.status === "CLOSED" ? (
-        <p className="rounded-xl bg-muted p-4 text-center text-sm text-subtle">
-          {staffView ? "التذكرة مغلقة. أعد فتحها للرد." : "أُغلقت هذه التذكرة. إن عادت المشكلة، افتح تذكرة جديدة."}
+  if (m.kind === "NOTE") {
+    return (
+      <li className="rounded-2xl border border-dashed border-amber-400/70 bg-amber-50 px-4 py-3 text-sm dark:bg-amber-500/10">
+        <p className="mb-1 flex items-center gap-1.5 text-xs font-medium text-amber-800 dark:text-amber-200">
+          <Lock className="size-3.5" />ملاحظة داخلية · {m.author?.name ?? "مستخدم محذوف"} · {dateTime(m.createdAt)}
         </p>
-      ) : (
-        <div className="space-y-2">
-          <label className="block text-sm">
-            <span className="mb-1.5 block font-medium">{staffView ? "الرد على المستخدم" : "أضف رداً"}</span>
-            <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={4} maxLength={5000} className={inputClass} placeholder={staffView ? "اكتب الحل أو الخطوات بوضوح" : "اكتب تفاصيل إضافية أو ما حدث بعد تجربة الحل"} />
-          </label>
-          <Alert>{action.error}</Alert>
-          <Button disabled={action.busy || body.trim().length < 2} onClick={send}><Send className="size-4" />إرسال</Button>
-        </div>
-      )}
-    </div>
+        <p className="whitespace-pre-line break-words leading-7">{m.body}</p>
+      </li>
+    );
+  }
+
+  // The side of the thread follows who is reading: your own messages sit on the start side.
+  const mine = m.fromStaff === staffView;
+  const who = m.fromStaff
+    ? staffView && m.author ? `${m.author.name} · فريق الدعم` : "فريق الدعم"
+    : staffView ? ticket.author?.name ?? "المستخدم" : "أنت";
+  return (
+    <li className={cx("flex gap-3", !mine && "flex-row-reverse")}>
+      <span className={cx("grid size-8 shrink-0 place-items-center rounded-full", m.fromStaff ? "bg-brand text-white" : "bg-muted text-subtle")}>
+        {m.fromStaff ? <Headset className="size-4" /> : <UserRound className="size-4" />}
+      </span>
+      <div className={cx("min-w-0 max-w-[85%] rounded-2xl px-4 py-3 text-sm", m.fromStaff ? "bg-brand-soft" : "border border-line bg-surface")}>
+        <p className="mb-1 text-xs font-medium text-subtle">{who} · {dateTime(m.createdAt)}</p>
+        <p className="whitespace-pre-line break-words leading-7">{m.body}</p>
+      </div>
+    </li>
   );
 }
