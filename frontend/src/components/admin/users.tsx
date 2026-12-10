@@ -1,12 +1,13 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { Search, UserPlus } from "lucide-react";
 import { DEGREES, api, placementTitle, type Role } from "@/lib/api";
 import { useData } from "@/lib/use-data";
 import { DegreeField, GpaField, UniversityField } from "../student-fields";
 import { SOURCE_LABELS } from "../student/plan-shared";
-import { Alert, Button, Card, Drawer, Empty, Field, Select, StatusBadge, cx, formValues, formatDate, useAction } from "../ui";
+import { Alert, Button, Card, Drawer, Empty, Field, StatusBadge, cx, formValues, formatDate, useAction } from "../ui";
 import { SUPERVISOR_ROLE_ENABLED } from "@/lib/features";
 import { PASSWORD_HINT, PASSWORD_MIN_LENGTH } from "@/lib/password";
 import { ROLE_LABELS, type AdminPlacement, type AdminUser, type AdminUserDetails } from "./types";
@@ -15,7 +16,8 @@ import { useConfirm } from "../confirm-dialog";
 const ROLE_TABS = ([["", "الكل"], ["STUDENT", "الطلاب"], ["COMPANY", "الجهات"], ["SUPERVISOR", "المشرفون"], ["ADMIN", "المسؤولون"]] as [Role | "", string][])
   .filter(([role]) => role !== "SUPERVISOR" || SUPERVISOR_ROLE_ENABLED);
 
-function AddStaffForm({ onCreated }: { onCreated: () => void }) {
+// Supervisors only: administrators are added from the staff page, where their permissions are chosen.
+function AddSupervisorForm({ onCreated }: { onCreated: () => void }) {
   const action = useAction();
   const submit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -26,16 +28,13 @@ function AddStaffForm({ onCreated }: { onCreated: () => void }) {
     }
   };
   return (
-    <form onSubmit={submit} className="grid gap-3 sm:grid-cols-5 sm:items-end">
+    <form onSubmit={submit} className="grid gap-3 sm:grid-cols-4 sm:items-end">
       <Field label="الاسم" name="name" required minLength={2} />
       <Field label="البريد" name="email" type="email" required dir="ltr" />
       <Field label="كلمة مرور مؤقتة" name="password" type="password" minLength={PASSWORD_MIN_LENGTH} maxLength={200} required dir="ltr" title={PASSWORD_HINT} />
-      <Select label="الدور" name="role" defaultValue={SUPERVISOR_ROLE_ENABLED ? "SUPERVISOR" : "ADMIN"}>
-        {SUPERVISOR_ROLE_ENABLED && <option value="SUPERVISOR">مشرف أكاديمي</option>}
-        <option value="ADMIN">مسؤول</option>
-      </Select>
+      <input type="hidden" name="role" value="SUPERVISOR" />
       <Button type="submit" disabled={action.busy}>إضافة</Button>
-      <div className="sm:col-span-5"><Alert>{action.error}</Alert></div>
+      <div className="sm:col-span-4"><Alert>{action.error}</Alert></div>
     </form>
   );
 }
@@ -219,9 +218,14 @@ export function AdminUsers() {
     <>
       <Card
         title="المستخدمون"
-        actions={<Button onClick={() => setAdding(!adding)} className="flex items-center gap-2"><UserPlus className="size-4" />{adding ? "إغلاق" : SUPERVISOR_ROLE_ENABLED ? "إضافة مشرف أو مسؤول" : "إضافة مسؤول"}</Button>}
+        actions={
+          <div className="flex flex-wrap gap-2">
+            <Link href="/dashboard/manage/staff" className="inline-flex items-center justify-center gap-2 rounded-xl bg-brand px-4 py-2 text-sm font-medium text-white shadow-sm transition hover:bg-brand-dark focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:outline-none"><UserPlus className="size-4" />إضافة موظف أو مسؤول</Link>
+            {SUPERVISOR_ROLE_ENABLED && <Button variant="secondary" onClick={() => setAdding(!adding)}>{adding ? "إغلاق" : "إضافة مشرف أكاديمي"}</Button>}
+          </div>
+        }
       >
-        {adding && <div className="mb-5 rounded-xl border border-black/10 p-4 dark:border-white/10"><AddStaffForm onCreated={() => { setAdding(false); users.reload(); }} /></div>}
+        {SUPERVISOR_ROLE_ENABLED && adding && <div className="mb-5 rounded-xl border border-black/10 p-4 dark:border-white/10"><AddSupervisorForm onCreated={() => { setAdding(false); users.reload(); }} /></div>}
         <div className="flex flex-wrap items-center gap-3">
           <div role="tablist" className="flex flex-wrap gap-1 rounded-xl bg-black/5 p-1 text-sm dark:bg-white/10">
             {ROLE_TABS.map(([key, label]) => (
