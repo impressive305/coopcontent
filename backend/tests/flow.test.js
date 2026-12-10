@@ -518,12 +518,54 @@ describe('company registration requests', () => {
 });
 
 describe('auth rate limit', () => {
-  test('answers 429 with a JSON error the frontend can translate', async () => {
+  const throttledApi = () => {
     const throttled = createApp({ throttleAuth: true });
-    const hit = () => request(throttled).get('/api/auth/me').set('Origin', ORIGIN);
-    for (let i = 0; i < 50; i++) expect((await hit()).status).toBe(401);
-    const res = await hit();
-    expect(res.status).toBe(429);
-    expect(res.body).toEqual({ error: 'Too many requests' });
+    return (method, path) => request(throttled)[method](path).set('Origin', ORIGIN);
+  };
+
+  test('reading the session is never limited, so browsing the app cannot lock a user out', async () => {
+    const call = throttledApi();
+    for (let i = 0; i < 120; i++) expect((await call('get', '/api/auth/me')).status).toBe(401);
+  });
+
+  test('guesses at one account are blocked, even with the right password, and say when to retry', async () => {
+    await createStaff('ADMIN', 'victim@example.com');
+    await createStaff('ADMIN', 'other@example.com');
+    const call = throttledApi();
+    const login = (email, password) => call('post', '/api/auth/login').send({ email, password });
+
+    for (let i = 0; i < 10; i++) expect((await login('victim@example.com', 'wrong-password')).status).toBe(401);
+    // Case and spaces do not give a fresh counter.
+    const blocked = await login('  Victim@Example.com ', 'Password123');
+    expect(blocked.status).toBe(429);
+    expect(blocked.body.error).toBe('Too many requests');
+    expect(blocked.body.retryAfter).toBeGreaterThan(0);
+    expect(blocked.body.retryAfter).toBeLessThanOrEqual(15 * 60);
+
+    // Another account from the same address still signs in.
+    expect((await login('other@example.com', 'Password123')).status).toBe(200);
+  });
+
+  test('successful logins are not counted', async () => {
+    await createStaff('ADMIN', 'busy@example.com');
+    const call = throttledApi();
+    for (let i = 0; i < 15; i++) {
+      expect((await call('post', '/api/auth/login').send({ email: 'busy@example.com', password: 'Password123' })).status).toBe(200);
+    }
+  });
+
+  test('one address trying many accounts is blocked', async () => {
+    const call = throttledApi();
+    for (let i = 0; i < 100; i++) {
+      expect((await call('post', '/api/auth/login').send({ email: `user${i}@example.com`, password: 'x' })).status).toBe(401);
+    }
+    expect((await call('post', '/api/auth/login').send({ email: 'fresh@example.com', password: 'x' })).status).toBe(429);
+  });
+
+  test('account creation is limited per address', async () => {
+    const call = throttledApi();
+    // Invalid bodies still count: the limiter runs before validation.
+    for (let i = 0; i < 20; i++) expect((await call('post', '/api/auth/register/student').send({})).status).toBe(400);
+    expect((await call('post', '/api/auth/register/company').send({})).status).toBe(429);
   });
 });

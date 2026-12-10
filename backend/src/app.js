@@ -1,7 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
-import rateLimit from 'express-rate-limit';
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import authRoutes from './routes/auth.js';
 import adminRoutes from './routes/admin.js';
 import opportunityRoutes from './routes/opportunities.js';
@@ -15,6 +15,37 @@ import logoRoutes from './routes/logos.js';
 import { adminTicketRoutes, ticketRoutes } from './routes/tickets.js';
 import { errorHandler } from './middleware/error.js';
 import { allowedOrigins, requireTrustedOrigin } from './middleware/origin.js';
+
+const MINUTE = 60 * 1000;
+const HOUR = 60 * MINUTE;
+
+// Same JSON shape as every other API error, so the frontend can translate it; retryAfter
+// (seconds) lets it tell the user how long to wait.
+const limiter = (options) =>
+  rateLimit({
+    standardHeaders: true,
+    legacyHeaders: false,
+    handler: (req, res) => {
+      const retryAfter = Math.max(1, Math.ceil((req.rateLimit.resetTime - Date.now()) / 1000));
+      res.status(429).json({ error: 'Too many requests', retryAfter });
+    },
+    ...options,
+  });
+
+// The key is the address being guessed, so spreading attempts over many IPs does not help.
+// Read before validation, so it is normalised the way the login schema does and bounded.
+const loginEmailKey = (req) => {
+  const email = req.body?.email;
+  return typeof email === 'string' ? `login:${email.trim().toLowerCase().slice(0, 254)}` : `login-ip:${ipKeyGenerator(req.ip)}`;
+};
+
+// Successful logins are not counted, so a user who signs in and out often is never blocked.
+const loginLimiters = () => [
+  // One IP trying many accounts.
+  limiter({ windowMs: 15 * MINUTE, limit: 100, skipSuccessfulRequests: true }),
+  // Many guesses at one account.
+  limiter({ windowMs: 15 * MINUTE, limit: 10, skipSuccessfulRequests: true, keyGenerator: loginEmailKey }),
+];
 
 // throttleAuth is off in tests so suites can log in freely; a test turns it on to check the limiter.
 export const createApp = ({ throttleAuth = process.env.NODE_ENV !== 'test' } = {}) => {
@@ -30,15 +61,14 @@ export const createApp = ({ throttleAuth = process.env.NODE_ENV !== 'test' } = {
 
   app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
 
-  const authLimiter = rateLimit({
-    windowMs: 15 * 60 * 1000,
-    limit: 50,
-    standardHeaders: true,
-    legacyHeaders: false,
-    // Same JSON shape as every other API error, so the frontend can translate it.
-    message: { error: 'Too many requests' },
-  });
-  app.use('/api/auth', throttleAuth ? authLimiter : [], authRoutes);
+  // Only the routes that check a password or create an account are limited. Reading the
+  // session (/auth/me) happens on every page, so limiting it locked users out of the app.
+  if (throttleAuth) {
+    app.post('/api/auth/login', ...loginLimiters());
+    app.post('/api/auth/register/*path', limiter({ windowMs: HOUR, limit: 20 }));
+    app.post('/api/auth/password', limiter({ windowMs: 15 * MINUTE, limit: 10, skipSuccessfulRequests: true }));
+  }
+  app.use('/api/auth', authRoutes);
   // Before /api/admin: it has its own admin-only guard.
   app.use('/api/admin/tickets', adminTicketRoutes);
   app.use('/api/admin', adminRoutes);

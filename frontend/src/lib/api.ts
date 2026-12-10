@@ -75,6 +75,14 @@ const ERROR_MESSAGES: Record<string, string> = {
   "You cannot delete your own account": "لا يمكنك حذف حسابك بنفسك.",
 };
 
+// The server says how many seconds remain; round up to whole minutes for the user.
+function tooManyRequests(retryAfter: unknown): string {
+  if (typeof retryAfter !== "number" || !Number.isFinite(retryAfter) || retryAfter <= 0) return ERROR_MESSAGES["Too many requests"];
+  const minutes = Math.ceil(retryAfter / 60);
+  const wait = minutes === 1 ? "دقيقة" : minutes === 2 ? "دقيقتين" : minutes <= 10 ? `${minutes} دقائق` : `${minutes} دقيقة`;
+  return `محاولات كثيرة خلال وقت قصير. حاول مرة أخرى بعد ${wait}.`;
+}
+
 export async function api<T = unknown>(path: string, options: { method?: string; body?: unknown } = {}): Promise<T> {
   let res: Response;
   try {
@@ -92,7 +100,7 @@ export async function api<T = unknown>(path: string, options: { method?: string;
     const details = data?.details;
     // A validation error says which rule failed; show that rule rather than a generic message.
     const detail = Array.isArray(details) ? details.map((d) => ERROR_MESSAGES[d?.message]).find(Boolean) : undefined;
-    const translated = detail ?? ERROR_MESSAGES[data?.error];
+    const translated = detail ?? (res.status === 429 ? tooManyRequests(data?.retryAfter) : ERROR_MESSAGES[data?.error]);
     const first = !translated && Array.isArray(details) && details[0]?.message ? `: ${details[0].message}` : "";
     throw new ApiError(res.status, translated ?? `${data?.error ?? "تعذّر تنفيذ الطلب"}${first}`, details);
   }
