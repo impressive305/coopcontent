@@ -5,7 +5,7 @@ import { prisma } from '../lib/prisma.js';
 import { HttpError, notFound, forbidden } from '../lib/errors.js';
 import { currentStudent } from '../lib/actors.js';
 import { MAX_LETTER_BASE64, parseLetter } from '../lib/letters.js';
-import { authenticate, requireRole } from '../middleware/auth.js';
+import { authenticate, hasPermission, requireRole, requirePermission } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 import { assertSupervisorRoleEnabled } from '../lib/features.js';
 
@@ -28,9 +28,13 @@ const placementInclude = {
 
 // Which placements each role may see. A company sees a student's own report only
 // once the training unit has verified it, so nobody can attach themselves to a company.
-const scopeFor = async ({ id, role }) => {
+// Among staff, only system administrators reach placements (support and company
+// reviewers do not: placements hold students' letters and reports).
+const scopeFor = async (user) => {
+  const { id, role } = user;
   switch (role) {
     case 'ADMIN':
+      if (!hasPermission(user, 'SYSTEM')) throw forbidden();
       return {};
     case 'SUPERVISOR':
       return { supervisorId: id };
@@ -204,7 +208,7 @@ router.get('/:id', async (req, res) => {
 
 router.patch(
   '/:id/supervisor',
-  requireRole('ADMIN'),
+  requirePermission('SYSTEM'),
   validate(z.object({ supervisorId: z.int().positive() })),
   async (req, res) => {
     assertSupervisorRoleEnabled();

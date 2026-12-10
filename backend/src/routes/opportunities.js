@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { currentCompany } from '../lib/actors.js';
-import { authenticate, requireRole } from '../middleware/auth.js';
+import { authenticate, requireRole, hasPermission } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 
 const router = Router();
@@ -116,7 +116,7 @@ router.get('/:id', async (req, res) => {
   // Until an admin accepts the company, its opportunities look missing to everyone
   // except the company itself and admins, the same as the list and the directory.
   const visible = opportunity
-    && (opportunity.company.verified || req.user.role === 'ADMIN' || opportunity.company.userId === req.user.id);
+    && (opportunity.company.verified || hasPermission(req.user, 'COMPANIES') || opportunity.company.userId === req.user.id);
   if (!visible) throw notFound('Opportunity');
   const { verified: _verified, userId: _userId, ...company } = opportunity.company;
   res.json({ ...opportunity, company });

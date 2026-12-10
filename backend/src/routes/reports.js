@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { HttpError, notFound, forbidden } from '../lib/errors.js';
-import { authenticate, requireRole } from '../middleware/auth.js';
+import { authenticate, requireRole, hasPermission } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 import { loadPlacementFor } from './placements.js';
 import { supervisorRoleEnabled } from '../lib/features.js';
@@ -76,6 +76,8 @@ router.patch('/reports/:id/review', requireRole('SUPERVISOR', 'ADMIN'), validate
   });
   if (!report) throw notFound('Report');
   if (req.user.role === 'SUPERVISOR' && (!supervisorRoleEnabled() || report.placement.supervisorId !== req.user.id)) throw forbidden();
+  // Staff review reports only with system access, the same as reading them.
+  if (req.user.role === 'ADMIN' && !hasPermission(req.user, 'SYSTEM')) throw forbidden();
   if (report.status !== 'SUBMITTED') throw new HttpError(409, 'Report is not awaiting review');
   const updated = await prisma.report.update({
     where: { id: report.id },

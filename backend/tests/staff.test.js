@@ -117,6 +117,34 @@ describe('staff and permissions', () => {
     expect((await api().patch(`/api/admin/staff/${(await prisma.user.findFirst({ where: { role: 'ADMIN', email: 'reviewer@example.com' } })).id}`).set(auth(second.session)).send({ role: 'STUDENT' })).status).toBe(400);
   });
 
+  test('placements, acceptance letters and reports are for system administrators only, wherever they are reached', async () => {
+    const admin = await createStaff('ADMIN', 'admin@example.com');
+    const support = await addStaff(admin, 'support@example.com', ['SUPPORT']);
+    const reviewer = await addStaff(admin, 'reviewer@example.com', ['COMPANIES']);
+    const user = await prisma.user.create({ data: { name: 'Stu', email: 'stu@example.com', role: 'STUDENT', passwordHash: 'x', student: { create: { universityId: '9', university: 'U', major: 'CS' } } }, include: { student: true } });
+    const listed = await company('Listed Co', 'APPROVED');
+    const placement = await prisma.placement.create({
+      data: { studentId: user.student.id, companyId: listed.id, startDate: new Date(), endDate: new Date(Date.now() + 90 * 864e5), source: 'STUDENT', verification: 'PENDING', letter: { create: { data: Buffer.from('%PDF-1.4'), mimeType: 'application/pdf', size: 8 } } },
+    });
+    const report = await prisma.report.create({ data: { placementId: placement.id, type: 'WEEKLY', weekNo: 1, tasks: 'Met the team and set up tools.', hours: 20, skills: 'Git' } });
+
+    for (const staff of [support, reviewer]) {
+      const as = (method, path, body) => api()[method](path).set(auth(staff.session)).send(body);
+      expect((await as('get', '/api/placements')).status).toBe(403);
+      expect((await as('get', `/api/placements/${placement.id}`)).status).toBe(403);
+      expect((await as('get', `/api/placements/${placement.id}/letter`)).status).toBe(403);
+      expect((await as('get', `/api/placements/${placement.id}/reports`)).status).toBe(403);
+      expect((await as('patch', `/api/reports/${report.id}/review`, { status: 'APPROVED' })).status).toBe(403);
+      expect((await as('patch', `/api/placements/${placement.id}/complete`)).status).toBe(403);
+    }
+    expect((await prisma.report.findUnique({ where: { id: report.id } })).status).toBe('SUBMITTED');
+
+    // A system administrator keeps full access.
+    expect((await api().get('/api/placements').set(auth(admin))).body).toHaveLength(1);
+    expect((await api().get(`/api/placements/${placement.id}/letter`).set(auth(admin))).status).toBe(200);
+    expect((await api().patch(`/api/reports/${report.id}/review`).set(auth(admin)).send({ status: 'APPROVED' })).status).toBe(200);
+  });
+
   test('a password reset ends the old sessions; sensitive operations are logged', async () => {
     const admin = await createStaff('ADMIN', 'admin@example.com');
     const support = await addStaff(admin, 'support@example.com', ['SUPPORT']);
